@@ -78,14 +78,15 @@ MIN_SAMPLES_PER_PERIOD = 20
 WEDGE_SWIRL_RESIDUALS = ("Uz",)
 # What to change when a steady run reached endTime without meeting residualControl. A run that
 # residualControl ends skips the residual limit and the monitored-change check, so loosening a
-# tolerance can pass an unconverged solution: the rule guards against it. ``{limit}`` is the
-# final-residual threshold in force.
+# tolerance can pass an unconverged solution: the rule never advises it. ``{limit}`` is the
+# final-residual threshold in force. A fix request keeps only the start of the gate text
+# (``solver_runner.GATE_TEXT_CHARS``), and the final residuals follow the rule: keep it short.
 NOT_ENDED_RULE = (
-    "if the residuals were still falling at endTime, raise endTime; if they levelled off, a "
-    "tolerance below that level is not reliably met and tightening it alone cannot make the run "
-    "converge, while loosening it only ends the run without converging it further: loosen only "
-    "up to {limit:g} and only when the monitored quantities have stopped changing, otherwise "
-    "look for the cause (an unsteady flow, the convection scheme, the relaxation, the mesh)"
+    "if the residuals were still falling at endTime, raise endTime; if they levelled off at or "
+    "below {limit:g}, make sure a function object monitors a requested quantity: the run passes "
+    "once it stops changing; if above {limit:g}, no monitor can make the run pass: find the "
+    "cause (unsteady flow, convection scheme, relaxation, mesh). Do not loosen a "
+    "residualControl tolerance to end the run: that only stops it earlier"
 )
 # Function-object output that is a residual history, not a quantity of the flow.
 NOT_MONITORED_PREFIXES = ("solverinfo", "residual")

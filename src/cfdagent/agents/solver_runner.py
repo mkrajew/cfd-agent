@@ -83,7 +83,7 @@ SCAN_BYTES = 512 * 1024 * 1024  # a log is not counted beyond this
 TAIL_BYTES = 2500  # the loop shows the model at most 4096 bytes of all errors together
 SUMMARY_TAIL_BYTES = 3000
 HEADLINE_CHARS = 500
-GATE_TEXT_CHARS = 600  # of the gate errors in a fix request; the rest of its 1000 is the model's
+GATE_TEXT_CHARS = 650  # of the gate errors in a fix request; the rest of its 1000 is the model's
 _CELLS_RE = re.compile(r"^\s*cells:\s+(\d+)\s*$", re.MULTILINE)
 _CHECKMESH_MAX_BYTES = 1_000_000
 _READ_CHUNK = 4096
@@ -237,7 +237,8 @@ class SolverRunnerStage(Stage):
             f"Run the OpenFOAM solver {solver} (the plan's solver, {kind}) on the case that the "
             "Case Setup stage prepared, and report how it went.\n\n"
             f"{json.dumps(plan, indent=2)}\n\n"
-            f"{mesh} The Planner estimated {estimate:g} minutes of solver run time on one core. "
+            f"{mesh} The Planner estimated {estimate:g} minutes of solver run time; the estimate "
+            "may assume several ranks. "
             f"Choose n_procs from the cell count: serial unless every rank would keep at least "
             f"about {CELLS_PER_RANK} cells per rank; never more than {cap} ranks (the limit of "
             "this run) and never more than the hardware threads of the machine (a larger n_procs "

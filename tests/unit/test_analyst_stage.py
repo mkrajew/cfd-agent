@@ -966,3 +966,44 @@ def test_the_prompt_tells_to_correct_the_early_script_before_the_check():
         "Finish that before you call `check_stage`: the gate checks only the form of the output, "
         "and a pass ends the stage."
     ) in text
+
+
+# ------------------------------------------------------------------ which write times to compare
+
+APART = "at least 100 iterations apart (time steps, for a steady plan marched in time)"
+
+
+def collapsed(text):
+    """The text on one line, without the comment signs of a code example."""
+    return " ".join(line.removeprefix("# ") for line in text.split("\n")).replace("  ", " ")
+
+
+def test_analyst_texts_ask_for_write_times_100_iterations_apart(tmp_path):
+    prompt = load_prompt("analyst").text
+    (message,) = prepared(tmp_path, analysis="# Analysis\n\nNothing to add.\n").gate().errors
+    notes = Path(__file__).resolve().parents[2] / "src" / "cfdagent" / "knowledge" / "notes"
+    texts = {
+        "prompt": prompt,
+        "gate message": message,
+        "steady note": (notes / "steady-solver-setup.md").read_text(encoding="utf-8"),
+        "force note": (notes / "forces-and-coefficients.md").read_text(encoding="utf-8"),
+    }
+    for label, text in texts.items():
+        flat = " ".join(text.split())
+        assert APART in flat, label
+        assert not re.search(r"last (two )?write\s+times", flat), label
+        assert "two latest root time directories" not in flat, label
+        assert "second-latest and latest" not in flat, label
+    for label in ("prompt", "gate message"):
+        flat = " ".join(texts[label].split())
+        assert "which two" in flat, label
+        assert "steadiness cannot be judged" in flat, label
+
+
+def test_the_prompt_says_what_to_report_without_a_pair_that_far_apart():
+    flat = " ".join(load_prompt("analyst").text.split())
+    assert (
+        "If no two write times are that far apart, state the write times there are and say that "
+        "steadiness cannot be judged from them"
+    ) in flat
+    assert "If there is only one write time" not in flat

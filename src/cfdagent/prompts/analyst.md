@@ -61,16 +61,23 @@ line = case.sample_line(FIELD, START, END, n_points=200).drop_outside()
 # a scalar field has line.value.
 profile = {"x": line.s / L_REF, "value": line.value[:, 0] / U_REF}
 
-# change of the profile between the last two write times after the initial one (time 0 is the
-# initial condition, not an earlier iterate); skip it when there are fewer than two
+log = read_solver_log("case")
+print(log.to_dict())
+
+# change of the profile between two write times at least 100 iterations apart (time steps, for a
+# steady plan marched in time): the latest one and the closest earlier one that is that far
+# before it. Time 0 is the initial condition, not an earlier iterate.
+step = log.time_step  # time per iteration or step, from the log (1 for simpleFoam)
 written = [t for t in case.times if t > 0]
+earlier = [t for t in written if step and (written[-1] - t) / step > 99.5]  # 99.5: rounding
 change = None
-if len(written) >= 2:
-    t_prev, t_last = written[-2:]
+if earlier:
+    t_prev, t_last = earlier[-1], written[-1]
     before = case.sample_line(FIELD, START, END, n_points=200, time=t_prev).drop_outside()
     scale = max(np.abs(line.value[:, 0]).max(), 1e-300)
     change = np.abs(line.value[:, 0] - before.value[:, 0]).max() / scale
-    print(f"change between t={t_prev:g} and t={t_last:g}: {change:.3e}")
+    apart = (t_last - t_prev) / step
+    print(f"change between t={t_prev:g} and t={t_last:g} ({apart:.0f} steps apart): {change:.3e}")
 else:
     print("steadiness cannot be judged from the write times:", case.times)
 
@@ -79,8 +86,6 @@ else:
 flux = {n: case.read_patch_field("phi", n).sum() for n, p in case.patches.items() if p.type != "empty"}
 print("flux per patch:", flux, "net:", sum(flux.values()))
 
-log = read_solver_log("case")
-print(log.to_dict())
 write_quantities(Path("quantities.json"), {OUTPUT_NAME: profile})
 ```
 
@@ -97,8 +102,8 @@ write_quantities(Path("quantities.json"), {OUTPUT_NAME: profile})
 
 ## Convergence, conservation and plausibility
 
-- **How steady is the final state?** Compute, in the script, the change of each profile between the last two write times that the case has (for the sampled output: the second-latest and latest time directories; for the fields: the two latest root time directories) as the largest absolute difference divided by the largest absolute value of the later profile, and print it with the two times and the spacing between them (a change over one iteration or a very short interval looks small for any flow, so say how long the interval is). This check is for flows that should reach a steady state; for a genuinely unsteady flow (periodic shedding, for example) a steady-state check does not apply: say that it does not apply, and take averages from averaged output or from the sampled time history instead of a single time. If there is only one write time, say that steadiness cannot be judged from the files and do not guess.
-- **Convergence verdict in `analysis.md`.** Read `logs/solver_run.json` and the end of `case/log.*`. State the plan's expectation (steady or transient), whether a steady run was ended by its `residualControl` or ran to its end time, the Initial residuals of the first and of the last iteration, and the change of the profiles between the last two write times. Then give an honest verdict: converged, not converged, or cannot be judged, with the numbers. A steady run that reached its end time without meeting its `residualControl` is not shown to be converged; say that, even when the flow looks reasonable. A transient run that should reach a steady state is judged by the change between the last write times and by the residuals. Never claim convergence that the logs and the numbers do not support. A non-converged result is still reported (the quantities are produced), with that verdict.
+- **How steady is the final state?** Compute, in the script, the change of each profile between two write times at least 100 iterations apart (time steps, for a steady plan marched in time): the latest write time and the closest earlier one that is that far before it (time directories of the sampled output, or root time directories for the fields; time 0 is the initial condition and does not count). The last two directories are often not such a pair: a run that its `residualControl` ends also writes its last iteration, which can be one iteration after the write before it, and a change over so short an interval is small for any flow. Take the largest absolute difference divided by the largest absolute value of the later profile, and print it with the two times and the spacing between them in iterations or steps. This check is for flows that should reach a steady state; for a genuinely unsteady flow (periodic shedding, for example) a steady-state check does not apply: say that it does not apply, and take averages from averaged output or from the sampled time history instead of a single time. If no two write times are that far apart, state the write times there are and say that steadiness cannot be judged from them; do not guess, and do not use a closer pair instead.
+- **Convergence verdict in `analysis.md`.** Read `logs/solver_run.json` and the end of `case/log.*`. State the plan's expectation (steady or transient), whether a steady run was ended by its `residualControl` or ran to its end time, the Initial residuals of the first and of the last iteration, and the change of the profiles between the two write times of the check above (say which two). Then give an honest verdict: converged, not converged, or cannot be judged, with the numbers. A steady run that reached its end time without meeting its `residualControl` is not shown to be converged; say that, even when the flow looks reasonable. A transient run that should reach a steady state is judged by the change between two such write times and by the residuals. Never claim convergence that the logs and the numbers do not support. A non-converged result is still reported (the quantities are produced), with that verdict.
 - **Conservation.** Check what the physics gives you: for an incompressible flow the net volume flux through all boundaries is zero, so compare the flux in and out of the open boundaries (for example with `postProcess -func "flowRatePatch(name=<patch>)"` and `-latestTime`, or by summing `phi` over the patch faces in the script); also read the continuity errors in the solver log. Report the imbalance as a fraction of the throughflow.
 - **Plausibility from physics only.** Examples: boundary values equal the imposed conditions; a no-slip wall has zero velocity; symmetry or a known flow direction shows in the profile; speeds are of the order of magnitude of the characteristic speed of the boundary conditions (velocity has no maximum principle: a local speed above the inlet speed is normal in a developing, contracting or obstructed flow, so flag only an order-of-magnitude excess), and the bulk speed at a section (the volume flux divided by the section area) agrees with the flux balance; signs and trends are as expected. State what you checked and the result. If a check fails, say so plainly; do not adjust the numbers. Do not quote remembered literature values as if they were verified data.
 - **Plots are for humans.** Make one matplotlib plot per requested profile (label axes with names and units, grid, a title) and any plot that helps to judge convergence; save them in `plots/` as PNG. You cannot see images, so do not describe them and do not check them by looking: the numbers are what you check.

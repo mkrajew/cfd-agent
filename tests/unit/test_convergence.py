@@ -139,21 +139,27 @@ def test_a_run_that_reached_end_time_gets_the_residuals_and_the_rule_up_front():
     assert details.count("1.2e-05") == 1  # the residuals are listed once
 
 
-def test_the_rule_guards_against_loosening_and_names_the_threshold_in_force():
+def test_not_ended_rule_names_the_limit_and_does_not_advise_loosening():
     monitors = {"coeffs": table(Cd=np.linspace(1.0, 2.0, 1000))}
     for limit, shown in ((1e-4, "0.0001"), (5e-3, "0.005")):
         thresholds = ConvergenceThresholds(final_residual_max=limit)
         report = steadiness(summary(initial={"Ux": 1e-6}), monitors, thresholds)
-        assert f"loosen only up to {shown}" in report.details
-        assert "only when the monitored quantities have stopped changing" in report.details
-        assert "tightening it alone cannot make the run converge" in report.details
-        assert "otherwise look for the cause" in report.details
+        details = report.details
+        assert "still falling at endTime, raise endTime" in details
+        assert f"levelled off at or below {shown}" in details
+        assert f"if above {shown}, no monitor can make the run pass" in details
+        assert "function object" in details and "requested quantity" in details
+        assert "stops changing" in details
+        assert "find the cause (unsteady flow, convection scheme, relaxation, mesh)" in details
+        assert "Do not loosen a residualControl tolerance to end the run" in details
+        # the only mention of loosening is the one that forbids it
+        assert details.lower().count("loosen") == 1
 
 
 def test_the_rule_reads_sensibly_without_any_residuals():
     report = steadiness(summary(initial={}), {}, T)
     assert report.details.startswith("the run was not ended by residualControl; ")
-    assert "raise endTime" in report.details and "loosen only up to 0.0001" in report.details
+    assert "raise endTime" in report.details and "at or below 0.0001" in report.details
     assert "final initial residuals" not in report.details
     assert "the log has no initial residuals to judge" in report.details
 
