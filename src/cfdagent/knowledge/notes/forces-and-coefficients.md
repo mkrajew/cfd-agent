@@ -22,8 +22,8 @@ are described in `openfoam-function-objects.md`.
 3. `forces`: `type forces; libs (forces); patches (<body patches>); rho rhoInf; rhoInf <rho>;
    CofR (x y z); writeControl timeStep; writeInterval 1;`. Write `libs (forces);` in the entry:
    the `libs` of another function object (`solverInfo`, `sets`) does not load it, and without it
-   there is only a warning ("Unknown function type forces"), the object is dropped and the run
-   goes on (checked). `patches` lists the wall patches of the body only (names or patch groups of
+   there is only a warning (such as "Unknown function type forces"), the object is dropped and
+   the run goes on (checked). `patches` lists the wall patches of the body only (names or patch groups of
    `constant/polyMesh/boundary`), not the domain boundaries. A name that matches nothing is only
    a warning ("Cannot find any patch or group names matching"): it is left out of the force, and
    with no match at all the output stays at zero (checked).
@@ -37,9 +37,11 @@ are described in `openfoam-function-objects.md`.
    from `liftDir` and `dragDir` (checked), so do not rely on one you write.
    Without `CofR`, v2512 reads `origin` plus `rotation`, or one pair of `(e1, e2)`, `(e2, e3)`,
    `(e3, e1)` or `(axis, direction)`, and does not read `liftDir` and `dragDir`: drag is then
-   along `e1` and lift along `e3` (checked). With neither, the run stops with "Entry 'origin'
-   not found". A `coordinateSystem` sub-dictionary wins over `CofR`, `liftDir` and `dragDir`.
-   Prefer the `CofR` form.
+   along `e1` and lift along `e3` (checked). `axis` is `e3` and `direction` is `e1`; from
+   `(e1, e2)` or `(e2, e3)` the third axis follows the right-hand rule, so check its sign. With
+   neither `CofR` nor `origin`, the run stops with "Entry 'origin' not found". A
+   `coordinateSystem` sub-dictionary wins over `CofR`, `liftDir` and `dragDir`. Prefer the
+   `CofR` form.
 5. The coefficient is `Cd = Fd / (0.5 * rhoInf * magUInf^2 * Aref)` (checked: `Cd` in
    `coefficient.dat` equals `total_x` of `force.dat` divided by that denominator), and moment
    coefficients divide by `0.5 * rhoInf * magUInf^2 * Aref * lRef` (checked the same way).
@@ -51,8 +53,11 @@ are described in `openfoam-function-objects.md`.
    whole body is `F * 360 / angle`; `Aref` must be the area of the same slice, or the whole
    area with the whole force, never one of each (see `axisymmetric-wedge.md`).
 8. `force.dat` has columns `total_x total_y total_z`, `pressure_x ...`, `viscous_x ...`
-   (header in the file); `moment.dat` the same for moments about `CofR`; `coefficient.dat`
-   has `Cd Cd(f) Cd(r) Cl Cl(f) Cl(r) CmPitch CmRoll CmYaw Cs Cs(f) Cs(r)` (f and r: front and
+   (header in the file); `moment.dat` the same for moments about `CofR` (about the `origin` in
+   the other forms). With `CofR` alone the components are in the global axes; in the `origin`
+   and `coordinateSystem` forms they are in the local axes, `total_x` along `e1` (checked for
+   `force.dat`). `coefficient.dat` has
+   `Cd Cd(f) Cd(r) Cl Cl(f) Cl(r) CmPitch CmRoll CmYaw Cs Cs(f) Cs(r)` (f and r: front and
    rear halves along `dragDir`). Read the header for the order and for the axes it prints:
    `sideDir` and `pitchAxis` are `liftDir` x `dragDir`, which can point against the
    out-of-plane axis you expect and then flips the sign of `CmPitch`.
@@ -85,8 +90,8 @@ forcesBody
 
 ## Common mistakes
 
-- Missing `rhoInf` or `CofR` (the run stops), or `rhoInf 1` for a fluid whose density is not 1
-  while the task asks for newtons.
+- Missing `rhoInf`, or neither `CofR` nor `origin` with axes (the run stops), or `rhoInf 1` for a
+  fluid whose density is not 1 while the task asks for newtons.
 - No `libs (forces);` (warning only, no force output).
 - `patches` naming the whole domain boundary, or a wrong name (warning only; zeros or a
   force without that patch).

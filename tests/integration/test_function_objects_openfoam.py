@@ -71,6 +71,7 @@ COEFFS = f"{BASE} {REF} {COFR} {LIFT_DRAG}"
 E1, E2, E3 = f"e1 {vec(DRAG)};", f"e2 {vec(SIDE)};", f"e3 {vec(LIFT)};"
 AXIS, DIRECTION = f"axis {vec(LIFT)};", f"direction {vec(DRAG)};"
 ROTATION = f"rotation {{ type axes; {E1} {E3} }}"
+OLD_ROTATION = f"coordinateRotation {{ type axes; {E1} {E3} }}"
 LIBS = "libs (forces);"
 
 
@@ -246,6 +247,44 @@ VALID = [
     Row("libs in functions", functions(LIBS, obj(FORCES, libs=""))),
     Row("libs in functions after the entry", functions(obj(FORCES, libs=""), LIBS)),
     one("libs at the top level", obj(FORCES, libs=""), top=LIBS),
+    # an expansion needs no ``;`` before a closing brace or before a sub-dictionary
+    *[
+        Row(
+            f"expansion without semicolon {written}",
+            functions(f"a {{ type forces; {WRITE} {written} }}"),
+            top=f"defaults {{ {LIBS} {FORCES} }}",
+        )
+        for written in ("$defaults", "${defaults}", "$:defaults")
+    ],
+    Row(
+        "expansion before a sub-dictionary",
+        functions(f"a {{ type forces; {WRITE} $defaults extra {{ count 1; }} }}"),
+        top=f"defaults {{ {LIBS} {FORCES} }}",
+    ),
+    Row(
+        "expansion at the end of functions supplies libs",
+        functions(obj(FORCES, libs=""), "$shared"),
+        top=f"shared {{ {LIBS} }}",
+    ),
+    Row(
+        "expansion before functions supplies libs",
+        functions(obj(FORCES, libs="")),
+        top=f"shared {{ {LIBS} }}\n$shared",
+    ),
+    # the old name of ``rotation``
+    one("forces coordinateRotation", e_pair(OLD_ROTATION), WANT_F_ROT),
+    one("coeffs coordinateRotation", e_pair_c(OLD_ROTATION), WANT_C),
+    one(
+        "forces coordinateRotation wins over a bad pair",
+        e_pair(OLD_ROTATION, E1, "e2 (0 0 0);"),
+        WANT_F_ROT,
+    ),
+    # libraries that are linked with the forces library load it too
+    *[
+        one(f"libs {library}", obj(FORCES, libs=f"libs ({library});"))
+        for library in ("sixDoFRigidBodyMotion", "sixDoFRigidBodyState", "rigidBodyMeshMotion")
+    ],
+    one("patch list of one repeated name", obj(with_patches("1{fixedWalls}"))),
     # OpenFOAM merges two blocks of one name
     Row("entry written in two blocks", functions(obj(FORCES), "a { type forces; log yes; }")),
     Row(

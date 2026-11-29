@@ -6,6 +6,7 @@ Every rule here was confirmed against OpenFOAM ESI v2512 by
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
@@ -253,7 +254,9 @@ def test_missing_forces_library_is_reported_beside_other_libraries(tmp_path, oth
         'libs ("/opt/somewhere/lib/libforces.so");',
         "functionObjectLibs (forces);",
         "libs 1(forces);",
-        "libs forces;",
+        "libs (sixDoFRigidBodyMotion);",
+        'libs ("libsixDoFRigidBodyState.so");',
+        "libs (rigidBodyMeshMotion);",
     ],
 )
 def test_every_way_of_naming_the_library_in_the_entry(tmp_path, libs):
@@ -386,6 +389,8 @@ def test_the_library_rule_is_silent_when_a_library_may_be_hidden(tmp_path, silen
     "body",
     [
         "patches fixedWalls;",  # not a list
+        "patches 1{fixedWalls};",
+        "libs forces;",
         "patches ((fixedWalls));",
         "patches (wall.*);",
         "magUInf [0 1 -1 0 0 0 0] 1;",
@@ -408,6 +413,53 @@ def test_blocks_of_one_name_are_merged_as_openfoam_does(tmp_path):
     bare = entry(FORCES.replace(PATCHES, ""), name="b", libs="")
     found = problems(tmp_path, entry(name="a", libs=""), second_block, bare)
     assert len(found) == 3  # both blocks are judged: a (library), b (patches, library)
+
+
+@pytest.mark.parametrize("written", ["$defaults", "${defaults}", "$:defaults"])
+def test_an_expansion_without_a_semicolon_is_not_lost(tmp_path, written):
+    assert problems(tmp_path, f"body {{ type forces; {written} }}") == []
+    assert problems(tmp_path, f"body {{ type forces; {written} extra {{ n 1; }} }}") == []
+    nested = f"body {{ type forces; extra {{ n 1; {written} }} }}"
+    assert problems(tmp_path, nested) == []
+
+
+def test_an_expansion_without_a_semicolon_may_supply_libraries(tmp_path):
+    bare = entry(libs="")
+    assert problems(tmp_path, bare, "$shared") == []
+    assert problems(tmp_path, "$shared", "other { type probes; }", bare) == []
+    assert problems(tmp_path, bare, top="$shared") == []  # before ``functions {``
+    path = tmp_path / "system" / "controlDict"
+    path.write_text(f"functions {{ {bare} }}\n$shared\n", encoding="utf-8")
+    assert force_problems(tmp_path, "icoFoam", PATCH_NAMES, []) == []
+
+
+@pytest.mark.parametrize("kind", ["forces", "forceCoeffs"])
+def test_the_old_name_coordinate_rotation_is_read_as_rotation(tmp_path, kind):
+    old = "coordinateRotation { type axes; e1 (1 0 0); e3 (0 0 1); }"
+    body = f"{NO_AXES} {REF} {old}"
+    assert problems(tmp_path, entry(body, kind)) == []
+    assert problems(tmp_path, entry(f"{body} e1 (1 0 0); e2 (0 0 0);", kind)) == []
+    without_origin = f"{PATCHES} {DENSITY} {REF} {old}"
+    assert "`origin`" in only(problems(tmp_path, entry(without_origin, kind)))
+
+
+def test_without_any_axes_the_directions_of_the_cofr_form_are_reported_too(tmp_path):
+    body = f"{PATCHES} {DENSITY} {REF} liftDir (0 0 0);"
+    found = problems(tmp_path, coeffs(body))
+    assert len(found) == 3, found  # no CofR, no dragDir, liftDir of zero length
+    assert any("no `CofR`" in line for line in found)
+    assert any("no `dragDir`" in line for line in found)
+    assert any("`liftDir` has zero length" in line for line in found)
+    # with axes beside, the origin is what is missing: the directions are not asked for
+    only(problems(tmp_path, coeffs(f"{PATCHES} {DENSITY} {REF} e1 (1 0 0); e3 (0 0 1);")))
+
+
+def test_repeated_blocks_are_merged_in_linear_time(tmp_path):
+    text = "".join(f"a {{ k{i} 1; #x{i} y }}\n" for i in range(60_000))
+    started = time.perf_counter()
+    parsed = parse_dictionary(text)
+    assert time.perf_counter() - started < 5.0  # copying at every repeat takes far longer
+    assert len(parsed["a"]) == 60_001 and len(parsed["a"]["#"]) == 60_000
 
 
 def test_other_function_object_types_are_ignored(tmp_path):

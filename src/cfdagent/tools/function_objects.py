@@ -14,9 +14,10 @@ Each rule was confirmed on OpenFOAM ESI v2512 with ``icoFoam``, ``simpleFoam`` a
 3. otherwise: ``origin`` plus ``rotation`` or the first complete pair of ``AXIS_PAIRS``;
    ``liftDir`` and ``dragDir`` are not read.
 
-``pitchAxis`` is not read. The forces library is loaded by ``libs`` (or ``functionObjectLibs``) in
-the entry or in an earlier enabled one, or by ``libs`` in ``functions`` or at the top level of the
-file; the old keyword ``functionObjectLibs`` works only inside an entry.
+``pitchAxis`` is not read; ``coordinateRotation`` is the old name of ``rotation``. The forces
+library, or one linked with it, is loaded by ``libs`` (or ``functionObjectLibs``) in the entry or
+in an earlier enabled one, or by ``libs`` in ``functions`` or at the top level of the file; the
+old keyword ``functionObjectLibs`` works only inside an entry.
 
 The check is conservative: it accepts every form it does not understand. It is silent where an
 ``#include`` or another directive (``#includeFunc`` adds its own object and silences only the
@@ -39,9 +40,13 @@ from cfdagent.tools import case_check as cc
 # The solvers without a density field: the force needs ``rho rhoInf`` (``case_requirements.NEEDS``).
 INCOMPRESSIBLE_SOLVERS = frozenset({"icoFoam", "simpleFoam", "pimpleFoam"})
 FORCE_TYPES = ("forces", "forceCoeffs")
-LIBRARY = "forces"
+# The forces library and the libraries of the image that are linked with it, so load it too.
+FORCE_LIBRARIES = frozenset(
+    {"forces", "sixDoFRigidBodyMotion", "sixDoFRigidBodyState", "rigidBodyMeshMotion"}
+)
 ENTRY_LIBRARY_KEYS = ("libs", "functionObjectLibs")
 AXIS_PAIRS = (("e1", "e2"), ("e2", "e3"), ("e3", "e1"), ("axis", "direction"))
+ROTATION_KEYS = ("rotation", "coordinateRotation")  # the second is the old name
 # Characters that may make an unquoted patch word a pattern: such a word is not judged.
 _PATTERN_CHARS = frozenset("*?+[]{}|^\\.")
 _PARALLEL = 1e-9  # the sine of the angle below which two directions count as parallel
@@ -105,14 +110,12 @@ def _library_may_be_hidden(control: cc.Dictionary) -> bool:
 
 
 def _names_the_library(value: Any) -> bool:
-    """True if a ``libs`` value names the forces library: quotes, a path, a ``lib`` prefix and an
-    extension do not matter."""
+    """True if a ``libs`` value names a library of ``FORCE_LIBRARIES``: quotes, a path, a ``lib``
+    prefix and an extension do not matter."""
     if not isinstance(value, list):
         return False
-    return any(
-        cc._unquote(token).rsplit("/", 1)[-1].removeprefix("lib").split(".")[0] == LIBRARY
-        for token in value
-    )
+    names = (cc._unquote(token).rsplit("/", 1)[-1] for token in value)
+    return any(name.removeprefix("lib").split(".")[0] in FORCE_LIBRARIES for name in names)
 
 
 def _switch(entry: cc.Dictionary, key: str) -> str:
@@ -207,26 +210,34 @@ def _direction_problems(entry: cc.Dictionary, first: str, second: str) -> list[s
     return problems
 
 
+def _lift_drag_problems(entry: cc.Dictionary) -> list[str]:
+    """What ``forceCoeffs`` with ``CofR`` needs of ``liftDir`` and ``dragDir``."""
+    missing = [
+        f"no `{name}`: with `CofR`, the axes come from `liftDir` and `dragDir`"
+        for name in ("liftDir", "dragDir")
+        if name not in entry
+    ]
+    return missing + _direction_problems(entry, "liftDir", "dragDir")
+
+
 def _axis_problems(entry: cc.Dictionary, kind: str) -> list[str]:
     if "coordinateSystem" in entry:
         return []
     if "CofR" in entry:
         if kind != "forceCoeffs":
             return []
-        missing = [
-            f"no `{name}`: with `CofR`, the axes come from `liftDir` and `dragDir`"
-            for name in ("liftDir", "dragDir")
-            if name not in entry
-        ]
-        return missing + _direction_problems(entry, "liftDir", "dragDir")
+        return _lift_drag_problems(entry)
     pair = next((p for p in AXIS_PAIRS if p[0] in entry and p[1] in entry), None)
-    rotation = "rotation" in entry
+    rotation = any(key in entry for key in ROTATION_KEYS)
     if "origin" not in entry:
         given = " (`origin` is missing beside the axes)" if pair or rotation else ""
         unread = ""
         if kind == "forceCoeffs" and ("liftDir" in entry or "dragDir" in entry):
             unread = "; without `CofR`, `liftDir` and `dragDir` are not read"
-        return [f"no `CofR` (the centre of rotation){given}{unread}"]
+        found = [f"no `CofR` (the centre of rotation){given}{unread}"]
+        if kind == "forceCoeffs" and not (pair or rotation):
+            found += _lift_drag_problems(entry)  # no axes at all: ``CofR`` will need these
+        return found
     if rotation:
         return []  # ``rotation`` wins over an axis pair; what it holds is not judged
     if pair is None:
@@ -280,9 +291,9 @@ def force_problems(
         found += _axis_problems(entry, kind)
         if check_library and not loaded:
             found.append(
-                "nothing loads the forces library (the library of another function object does "
-                "not), so OpenFOAM drops this object with a warning; add `libs (forces);` to "
-                "this entry"
+                "nothing loads the forces library (the `libs` of another function object, such "
+                "as `solverInfo`, does not), so OpenFOAM drops this object with a warning; add "
+                "`libs (forces);` to this entry"
             )
         problems += [
             f"{_CONTROL}: function object `{name}` ({kind}): {what}; a complete entry has "

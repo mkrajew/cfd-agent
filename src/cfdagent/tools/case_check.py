@@ -104,18 +104,24 @@ def _skip_lists(tokens: list[str], i: int) -> int:
     return i
 
 
-def _merged(first: Dictionary, second: Dictionary) -> Dictionary:
-    """Two blocks of one name: the later entries win, sub-dictionaries merge, and each
-    directive is kept."""
-    out = dict(first)
+def _merge_into(first: Dictionary, second: Dictionary) -> None:
+    """Add the second block of a name to the first: the later entries win, sub-dictionaries
+    merge, and each directive is kept. In place, so that many repeats stay cheap."""
     for key, value in second.items():
         if key == DIRECTIVES:
-            out[key] = out.get(key, []) + value
-        elif isinstance(value, dict) and isinstance(out.get(key), dict):
-            out[key] = _merged(out[key], value)
+            first.setdefault(key, []).extend(value)
+        elif isinstance(value, dict) and isinstance(first.get(key), dict):
+            _merge_into(first[key], value)
         else:
-            out[key] = value
-    return out
+            first[key] = value
+
+
+def _keep_expansions(out: Dictionary, tokens: list[str]) -> None:
+    """Record the ``$name`` words of a statement that ends without ``;``: OpenFOAM expands them
+    there too, so the dictionary holds more than is written."""
+    for token in tokens:
+        if token.startswith("$"):
+            out.setdefault(token, [])
 
 
 def _parse_block(tokens: list[str], i: int, depth: int, top: bool) -> tuple[Dictionary, int]:
@@ -128,16 +134,19 @@ def _parse_block(tokens: list[str], i: int, depth: int, top: bool) -> tuple[Dict
         if token == "}":
             if top:
                 raise _ParseError("a closing brace without an opening one")
+            _keep_expansions(out, statement)
             return out, i + 1
         if token == "{":
             key = statement[-1] if statement else ""
+            _keep_expansions(out, statement[:-1])
             block, i = _parse_block(tokens, i + 1, depth + 1, top=False)
-            if key.startswith("#") or key == ")":
-                # ``nu #eval{...}``, ``div(phi,k) {...}``: not a plain ``name { ... }`` block, so
-                # the entry cannot be read here. Record it as a directive: nothing is judged.
+            if key.startswith("#") or key == ")" or key.isdigit():
+                # ``nu #eval{...}``, ``div(phi,k) {...}``, the list ``1{name}``: not a plain
+                # ``name { ... }`` block, so the entry cannot be read here. Record it as a
+                # directive: nothing is judged.
                 out.setdefault(DIRECTIVES, []).append(key)
             elif isinstance(out.get(key), dict):
-                out[key] = _merged(out[key], block)  # as OpenFOAM does for a repeated name
+                _merge_into(out[key], block)  # as OpenFOAM does for a repeated name
             else:
                 out[key] = block
             statement = []
@@ -161,6 +170,7 @@ def _parse_block(tokens: list[str], i: int, depth: int, top: bool) -> tuple[Dict
         i += 1
     if not top:
         raise _ParseError("a block that is never closed")
+    _keep_expansions(out, statement)
     return out, i
 
 
