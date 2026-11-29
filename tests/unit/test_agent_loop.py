@@ -762,6 +762,7 @@ def test_transcript_has_one_line_per_call(tmp_path):
         "prompt_tokens": 100,
         "completion_tokens": 50,
         "reasoning_tokens": None,
+        "cached_tokens": None,
     }
     assert ok_line["cost_usd"] > 0 and ok_line["cost_estimated"] is False
     assert lines[3]["usage"] is None and lines[3]["cost_estimated"] is True
@@ -771,6 +772,32 @@ def test_transcript_has_one_line_per_call(tmp_path):
     assert [m["role"] for m in lines[2]["new_messages"]] == ["tool"]
     assert [m["role"] for m in lines[3]["new_messages"]] == ["user"]
     assert lines[2]["new_messages"][0]["tool_call_id"] == "c1"
+
+
+def test_transcript_usage_has_cached_tokens(tmp_path):
+    ctx, _ = make_ctx(tmp_path, [reply(None, check(), usage=Usage(2000, 10, None, 1536))])
+    assert run_stage(ToyStage([GateResult(True, [])]), ctx).ok
+    (line,) = read_transcript(ctx)
+    assert line["usage"]["cached_tokens"] == 1536
+    assert ctx.cost.tokens_cached == 1536
+
+
+def test_served_models_are_collected_once_each_in_order_of_first_reply(tmp_path):
+    def served(name, *calls, **kwargs):
+        return replace(reply(None, *calls, **kwargs), served_model=name)
+
+    long_name = "z" * 300
+    steps = [
+        served("model-b", tc("calculator", "c1", expression="1+1")),
+        served(None, tc("calculator", "c2", expression="2+2")),  # the service named none
+        served("model-a", tc("calculator", "c3"), finish_reason="length"),  # discarded, billed
+        served("model-b", tc("calculator", "c4", expression="3+3")),
+        served(long_name, tc("calculator", "c5", expression="4+4")),
+        served(long_name, check()),
+    ]
+    ctx, _ = make_ctx(tmp_path, steps)
+    assert run_stage(ToyStage([GateResult(True, [])]), ctx).ok
+    assert ctx.record.served_models == ["model-b", "model-a", long_name[:100]]
 
 
 def test_transcript_marks_a_reply_whose_tool_calls_were_recovered(tmp_path):

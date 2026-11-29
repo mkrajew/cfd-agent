@@ -111,6 +111,49 @@ def test_record_fields_and_defaults():
     assert record.critic_rounds == 0
 
 
+def test_record_stores_cached_tokens_and_served_models(run):
+    record = make_record(
+        status="completed",
+        finished_at=NOW,
+        tokens_in=100,
+        tokens_in_cached=64,
+        tokens_out=7,
+        served_models=["model-a-2026-01-01", "model-b"],
+    )
+    write_record(run, record)
+    loaded = read_record(run)
+    assert loaded.tokens_in_cached == 64
+    assert loaded.served_models == ["model-a-2026-01-01", "model-b"]
+    write_summary(run, record, None)
+    assert "- Tokens: 100 in (64 cached), 7 out" in run.read_text("summary.md")
+    with pytest.raises(ValidationError):
+        make_record(tokens_in_cached=-1)
+
+
+def test_too_many_or_too_long_served_models_are_cut_not_refused(run):
+    names = [f"m{i}-" + "x" * 500 for i in range(25)]
+    record = make_record(served_models=names)
+    assert len(record.served_models) == 10
+    assert record.served_models == [name[:100] for name in names[:10]]
+    record.served_models = [*record.served_models, "one-more"]  # an assignment is cut too
+    assert len(record.served_models) == 10
+    record.served_models.extend(names)  # even a mutation in place can still be saved
+    write_record(run, record)
+    assert len(read_record(run).served_models) == 10
+
+
+def test_old_record_without_cached_fields_loads(run):
+    write_record(run, make_record(status="completed", finished_at=NOW, tokens_in=9))
+    document = json.loads((run.root / "run_record.json").read_text())
+    assert document["tokens_in_cached"] == 0 and document["served_models"] == []
+    del document["tokens_in_cached"]
+    del document["served_models"]
+    (run.root / "run_record.json").write_text(json.dumps(document), encoding="utf-8")
+    loaded = read_record(run)
+    assert loaded.tokens_in_cached == 0 and loaded.served_models == []
+    assert loaded.tokens_in == 9
+
+
 def make_verdict(**changes) -> CriticVerdict:
     fields = {
         "verdict": "partial",

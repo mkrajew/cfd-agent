@@ -3,6 +3,7 @@
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Literal
 
 import httpx2
@@ -25,6 +26,7 @@ from cfdagent.llm.client import (
     ToolCall,
     TruncatedOutputError,
     Usage,
+    _usage_from_sdk,
     assistant_message,
     strict_schema,
 )
@@ -634,6 +636,68 @@ def test_bad_reasoning_tokens_become_none_but_usage_stays():
     }
     result = client_for(usage_body(usage)).chat(MESSAGES, ModelConfig(deployment="d"))
     assert result.usage == Usage(5, 6, None)
+
+
+def cached_usage(details) -> dict:
+    usage = {"prompt_tokens": 2000, "completion_tokens": 10}
+    if details is not None:
+        usage["prompt_tokens_details"] = details
+    return usage
+
+
+def test_usage_reads_cached_tokens():
+    usage = cached_usage({"cached_tokens": 1536})
+    result = client_for(usage_body(usage)).chat(MESSAGES, ModelConfig(deployment="d"))
+    assert result.usage.cached_tokens == 1536
+    assert result.usage == Usage(2000, 10, None, 1536)
+
+
+@pytest.mark.parametrize("cached", [0, 2000])
+def test_a_cached_count_from_zero_to_the_whole_prompt_is_kept(cached):
+    usage = cached_usage({"cached_tokens": cached})
+    result = client_for(usage_body(usage)).chat(MESSAGES, ModelConfig(deployment="d"))
+    assert result.usage.cached_tokens == cached
+
+
+# The check itself, on the object the SDK hands over. (The SDK turns "5", True and 5.0 inside the
+# details into integers when it parses a reply, so these cannot be sent through the client.)
+@pytest.mark.parametrize(
+    "details",
+    [
+        SimpleNamespace(cached_tokens=-1),
+        SimpleNamespace(cached_tokens=2001),
+        SimpleNamespace(cached_tokens="5"),
+        SimpleNamespace(cached_tokens=True),
+        SimpleNamespace(cached_tokens=5.0),
+        SimpleNamespace(cached_tokens=None),
+        SimpleNamespace(),
+        "none",
+        None,  # no details at all
+    ],
+)
+def test_usage_drops_implausible_cached_tokens(details):
+    raw = SimpleNamespace(prompt_tokens=2000, completion_tokens=10, prompt_tokens_details=details)
+    assert _usage_from_sdk(raw) == Usage(2000, 10, None, None)
+
+
+@pytest.mark.parametrize("details", [{"cached_tokens": -1}, {"cached_tokens": 2001}, {}, None])
+def test_an_implausible_cached_count_in_a_reply_keeps_the_other_counts(details):
+    usage = cached_usage(details) | {"total_tokens": 2010}
+    result = client_for(usage_body(usage)).chat(MESSAGES, ModelConfig(deployment="d"))
+    assert result.usage == Usage(2000, 10, None, None)
+
+
+def test_the_served_model_is_the_model_field_of_the_response():
+    client, _ = make_client("chat_plain.json")
+    result = client.chat(MESSAGES, ModelConfig(deployment="my-deployment"))
+    assert result.served_model == "fixture-deployment"
+
+
+@pytest.mark.parametrize("model", [None, "", 7, ["x"]])
+def test_a_missing_or_odd_model_field_gives_no_served_model(model):
+    body = body_from("chat_plain.json", lambda b: b.update(model=model))
+    result = client_for(body).chat(MESSAGES, ModelConfig(deployment="d"))
+    assert result.served_model is None
 
 
 def test_implausible_usage_on_an_error_reply_is_none():

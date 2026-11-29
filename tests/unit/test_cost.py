@@ -15,7 +15,9 @@ def usage(prompt: int, completion: int) -> Usage:
 def test_pricing_table():
     assert PRICING["gpt-oss-120b"] == Pricing(0.15, 0.60)
     assert PRICING["Llama-3.3-70B-Instruct"] == Pricing(0.71, 0.71)
-    assert PRICING["gpt-5.4"] == Pricing(2.50, 15.00)
+    assert PRICING["gpt-5.4"] == Pricing(2.50, 15.00, cached_input_per_m=0.25)
+    assert PRICING["gpt-oss-120b"].cached_input_per_m is None
+    assert PRICING["Llama-3.3-70B-Instruct"].cached_input_per_m is None
     assert "gpt-6.2-sol" not in PRICING
 
 
@@ -129,3 +131,75 @@ def test_pricing_rejects_non_finite_and_negative(bad):
 def test_cost_limit_rejects_non_finite_and_negative(bad):
     with pytest.raises(ValueError, match="limit"):
         CostTracker(limit_usd=bad, pricing=PRICE)
+
+
+# ---------------------------------------------------------------------- cached input tokens
+
+
+def cached(prompt: int, completion: int, count) -> Usage:
+    return Usage(prompt, completion, None, count)
+
+
+def test_cost_bills_cached_input_at_the_cached_rate():
+    tracker = CostTracker(limit_usd=10.0, pricing=PRICING["gpt-5.4"])
+    tracker.add(cached(1_000_000, 100_000, 900_000), 0, 0)  # 0.25 + 0.225 + 1.50
+    assert tracker.total_usd == 1.975
+    assert (tracker.tokens_in, tracker.tokens_cached, tracker.tokens_out) == (
+        1_000_000,
+        900_000,
+        100_000,
+    )
+    assert tracker.estimated is False
+
+
+def test_gpt54_price_reproduces_the_billed_split():
+    tracker = CostTracker(limit_usd=10.0, pricing=PRICING["gpt-5.4"])
+    tracker.add(cached(1_700_000, 120_000, 1_520_000), 0, 0)
+    assert tracker.total_usd == pytest.approx(2.63, abs=0.005)
+
+
+@pytest.mark.parametrize("bad", [1_000_001, -1, "5", True, 5.0, None])
+def test_tracker_ignores_a_cached_count_above_the_prompt(bad):
+    """A scripted backend builds ``Usage`` directly: the tracker checks the count itself."""
+    tracker = CostTracker(limit_usd=10.0, pricing=PRICING["gpt-5.4"])
+    tracker.add(cached(1_000_000, 100_000, bad), 0, 0)
+    assert tracker.total_usd == 4.0  # 2.50 + 1.50, as if nothing were cached
+    assert tracker.tokens_cached == 0
+    assert tracker.estimated is False
+
+
+def test_model_without_cached_price_bills_all_input_at_input_rate():
+    price = Pricing(input_per_m=1.0, output_per_m=2.0)
+    assert price.effective_cached_per_m == 1.0
+    tracker = CostTracker(limit_usd=10.0, pricing=price)
+    tracker.add(cached(1_000_000, 0, 900_000), 0, 0)
+    assert tracker.total_usd == 1.0
+    assert tracker.tokens_cached == 900_000  # still counted: the service reported it
+
+
+def test_estimated_call_has_no_cached_tokens():
+    tracker = CostTracker(limit_usd=10.0, pricing=PRICING["gpt-5.4"])
+    tracker.add(cached(-1, 5, 3), prompt_chars=3_000_000, completion_chars=0)
+    assert tracker.estimated is True
+    assert (tracker.tokens_in, tracker.tokens_cached) == (1_000_000, 0)
+    assert tracker.total_usd == 2.5
+    tracker.add(None, 3, 3)
+    assert tracker.tokens_cached == 0
+
+
+def test_cached_tokens_add_up_over_calls():
+    tracker = CostTracker(limit_usd=10.0, pricing=PRICING["gpt-5.4"])
+    tracker.add(cached(100, 1, 40), 0, 0)
+    tracker.add(cached(100, 1, 60), 0, 0)
+    assert (tracker.tokens_in, tracker.tokens_cached) == (200, 100)
+
+
+@pytest.mark.parametrize("bad", [1.5, -0.1, float("nan"), float("inf")])
+def test_pricing_rejects_a_cached_price_above_input(bad):
+    with pytest.raises(ValueError, match="price"):
+        Pricing(1.0, 2.0, cached_input_per_m=bad)
+
+
+def test_a_cached_price_may_equal_the_input_price_or_be_zero():
+    assert Pricing(1.0, 2.0, cached_input_per_m=1.0).effective_cached_per_m == 1.0
+    assert Pricing(1.0, 2.0, cached_input_per_m=0.0).effective_cached_per_m == 0.0

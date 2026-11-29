@@ -269,6 +269,45 @@ def test_tokens_and_cost_reach_the_record(tmp_path):
     assert "LLM cost" in (result.run_dir / "summary.md").read_text(encoding="utf-8")
 
 
+def _config_with_deployments(*deployments: str) -> RunConfig:
+    """The default configuration with the given deployments dealt out to the agents in turn."""
+    config = RunConfig.default()
+    models = {
+        name: model.model_copy(update={"deployment": deployments[i % len(deployments)]})
+        for i, (name, model) in enumerate(config.models.items())
+    }
+    return config.model_copy(update={"models": models})
+
+
+@pytest.mark.parametrize(
+    ("deployments", "expected"),
+    [
+        (("gpt-oss-120b", "gpt-5.4"), (2.50, 15.00, 0.25)),
+        (("gpt-5.4",), (2.50, 15.00, 0.25)),
+        # a model without a cached price counts with its input price
+        (("gpt-5.4", "Llama-3.3-70B-Instruct"), (2.50, 15.00, 0.71)),
+        (("gpt-oss-120b",), (0.15, 0.60, 0.15)),
+    ],
+)
+def test_run_pricing_takes_the_dearest_cached_price(deployments, expected):
+    price = orchestrator._pricing(_config_with_deployments(*deployments))
+    assert (price.input_per_m, price.output_per_m, price.effective_cached_per_m) == expected
+
+
+def test_cached_tokens_reach_the_record_and_lower_the_cost(tmp_path):
+    def spend(ctx):
+        ctx.cost.add(Usage(1_000_000, 100_000, None, 900_000), 0, 0)
+
+    config = _config_with_deployments("gpt-5.4")
+    config = config.model_copy(update={"limits": RunLimits(max_cost_usd=5.0)})
+    result = go(tmp_path, FakeStep("one", action=spend), config=config)
+    assert result.record.cost_usd == pytest.approx(1.975)
+    on_disk = read_record(RunDir(result.run_dir))
+    assert (on_disk.tokens_in, on_disk.tokens_in_cached) == (1_000_000, 900_000)
+    summary = (result.run_dir / "summary.md").read_text(encoding="utf-8")
+    assert "- Tokens: 1000000 in (900000 cached), 100000 out" in summary
+
+
 def test_an_unpriced_model_is_refused_before_anything_is_created(tmp_path):
     config = RunConfig.default()
     models = {

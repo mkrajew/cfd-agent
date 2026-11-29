@@ -287,6 +287,7 @@ def _pricing(config: RunConfig) -> Pricing:
     return Pricing(
         input_per_m=max(p.input_per_m for p in prices),
         output_per_m=max(p.output_per_m for p in prices),
+        cached_input_per_m=max(p.effective_cached_per_m for p in prices),
     )
 
 
@@ -524,6 +525,7 @@ class _Session:
     def sync_record(self) -> None:
         record = self.record
         record.tokens_in = self.cost.tokens_in
+        record.tokens_in_cached = self.cost.tokens_cached
         record.tokens_out = self.cost.tokens_out
         record.cost_usd = self.cost.total_usd
         record.cost_estimated = self.cost.estimated

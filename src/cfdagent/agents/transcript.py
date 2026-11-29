@@ -113,6 +113,7 @@ class TranscriptWriter:
                     "prompt_tokens": result.usage.prompt_tokens,
                     "completion_tokens": result.usage.completion_tokens,
                     "reasoning_tokens": result.usage.reasoning_tokens,
+                    "cached_tokens": result.usage.cached_tokens,
                 }
             reply = {
                 "content": None if result.content is None else _clip(result.content, limit),

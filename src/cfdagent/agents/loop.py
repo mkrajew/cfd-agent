@@ -80,7 +80,7 @@ from cfdagent.llm.client import (
     strict_schema,
 )
 from cfdagent.llm.cost import CostLimitExceeded
-from cfdagent.record import AttemptRecord, StageRecord, redact
+from cfdagent.record import MAX_SERVED_MODEL_CHARS, AttemptRecord, StageRecord, redact
 from cfdagent.rundir import DEFAULT_WRITE_BYTES, MAX_DEPTH, UnsafePath
 
 CONTEXT_CHAR_LIMIT = 200_000  # estimated size of the messages above which old tool output goes
@@ -319,6 +319,15 @@ class ModelConversation:
         except CostLimitExceeded as exc:
             self.abort = f"cost limit: {exc}"
 
+    def _note_served_model(self, name: str | None) -> None:
+        """Add the model that answered to the run record, once."""
+        if not name:
+            return
+        name = redact(name, MAX_SERVED_MODEL_CHARS)  # as the record will store it
+        served = self.ctx.record.served_models
+        if name not in served:
+            self.ctx.record.served_models = [*served, name]  # assigned, so it is validated
+
     def _log(self, sent: int, result: ChatResult | None, error: str | None = None) -> None:
         self.ctx.transcript.append(
             self.stage_name,
@@ -380,6 +389,7 @@ class ModelConversation:
                     self.messages.append({"role": "user", "content": self.last_problem})
                 return None
             self.turns += 1
+            self._note_served_model(result.served_model)
             completion = len(result.content or "") + sum(
                 len(json.dumps(call.arguments)) for call in result.tool_calls
             )
