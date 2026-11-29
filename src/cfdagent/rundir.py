@@ -170,7 +170,9 @@ class RunDir:
 
     # ------------------------------------------------------------------ reading
 
-    def _read_bytes(self, rel: str, max_bytes: int) -> bytes:
+    def _read_bytes(self, rel: str, max_bytes: int, *, cut: bool = False) -> bytes:
+        """At most ``max_bytes`` of a regular file. A larger file is refused with
+        ``FileTooLarge``, or with ``cut`` its first ``max_bytes`` are returned."""
         path = self.path(rel)
         try:
             info = os.lstat(path)
@@ -180,7 +182,7 @@ class RunDir:
             raise RunDirError(f"{rel!r} cannot be read ({type(exc).__name__})") from None
         if not stat.S_ISREG(info.st_mode):
             raise RunDirError(f"{rel!r} is not a regular file")
-        if info.st_size > max_bytes:
+        if info.st_size > max_bytes and not cut:
             raise FileTooLarge(f"{rel!r} is {info.st_size} bytes; the limit is {max_bytes}")
         flags = os.O_RDONLY
         flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
@@ -193,7 +195,7 @@ class RunDir:
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 raise RunDirError(f"{rel!r} is not a regular file")
             with os.fdopen(fd, "rb", closefd=False) as handle:
-                data = handle.read(max_bytes + 1)
+                data = handle.read(max_bytes if cut else max_bytes + 1)
         finally:
             os.close(fd)
         if len(data) > max_bytes:
@@ -203,6 +205,11 @@ class RunDir:
     def read_text(self, rel: str, max_bytes: int = DEFAULT_READ_BYTES) -> str:
         """Read a regular file as UTF-8 text (undecodable bytes become U+FFFD)."""
         return self._read_bytes(rel, max_bytes).decode("utf-8", errors="replace")
+
+    def read_head(self, rel: str, max_bytes: int) -> str:
+        """The first ``max_bytes`` of a regular file as UTF-8 text, with the refusals of
+        ``read_text``, except that a larger file is cut rather than refused."""
+        return self._read_bytes(rel, max_bytes, cut=True).decode("utf-8", errors="replace")
 
     def read_json(self, rel: str, max_bytes: int = DEFAULT_READ_BYTES) -> Any:
         """Read and parse a JSON file; a malformed or pathological document is a ``RunDirError``."""

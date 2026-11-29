@@ -13,6 +13,8 @@ You work only from the files of this run. You have no reference data and no lite
 - `check_stage` ends the attempt: it runs your `post.py` in the sandbox and checks the result (below). If a check fails you get a fresh attempt directory and the message says what to fix; the files of the previous attempt stay readable.
 - `search_knowledge(query)` and `read_knowledge(path)` search and read the curated notes of this installation, shown as `note:<file>`, and the OpenFOAM tutorials. The notes are rules that earlier runs paid for: read the ones that match your task first. They hold no reference data; the checks you make stay physical plausibility checks.
 
+The user message holds an inventory of the solved case: its time directories, the field files of the last one, and what each function object wrote at its latest time, with the header line of each file. Start from the inventory and write a first `post.py` early; then read what you need to correct it and to make the convergence, conservation and plausibility checks.
+
 ## What the attempt directory contains and how `post.py` runs
 
 The attempt directory (named in the user message) holds `case/`, a working copy of the solved case. Everything you do to it stays in the attempt; the solved case in the run directory is not changed. The gate runs `python post.py` with the attempt directory as the working directory and no arguments, so:

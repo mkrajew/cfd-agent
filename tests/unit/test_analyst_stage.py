@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ from cfdagent.agents.analyst import (
     SCRIPT_NAME,
     UTILITIES,
     AnalystStage,
+    case_inventory,
 )
 from cfdagent.agents.loop import run_stage
 from cfdagent.agents.tools import ToolRegistry
@@ -23,6 +25,7 @@ from cfdagent.executor.protocol import OpResponse
 from cfdagent.llm.client import ToolCall
 from cfdagent.llm.scripted import ScriptedBackend
 from cfdagent.prompts import load_prompt
+from cfdagent.rundir import RunDir
 from cfdagent.sandbox.client import OUTER_TIMEOUT_MARGIN_S
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
@@ -759,3 +762,184 @@ def test_opening_messages_state_input_paths(tmp_path):
     assert "../../casespec.json" in text
     for name in ("`case/`", "quantities.json", "plots/", "analysis.md"):
         assert name in text
+
+
+# ------------------------------------------------------------------ the case inventory
+
+
+def inventory_of(tmp_path, files, **kwargs):
+    """The inventory of a case that holds exactly ``files`` (path -> text or bytes)."""
+    setup = Setup(tmp_path, with_case=False)
+    for rel, content in files.items():
+        path = setup.ctx.run.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content if isinstance(content, bytes) else content.encode("utf-8"))
+    return case_inventory(setup.ctx, **kwargs)
+
+
+def test_inventory_sorts_times_as_numbers_and_shows_the_last_three(tmp_path):
+    files = {f"case/{t}/U": "x" for t in ("0", "9", "20", "100", "1000")}
+    files["case/1000/p"] = "x"
+    files["case/1000/uniform/time"] = "x"
+    for other in ("0.orig", "constant", "system", "processor0", "nan", "inf", "1_5"):
+        files[f"case/{other}/other"] = "x"
+    lines = inventory_of(tmp_path, files).splitlines()
+    assert "Time directories in case/: 5 (first 0; last 20, 100, 1000)" in lines
+    assert "Field files in case/1000/: U, p" in lines
+
+
+def test_inventory_shows_the_latest_time_of_each_function_object(tmp_path):
+    probes = "# Probe 0 (0 0 0)\n# Time\tp\n1 2\n# not a leading line\n"
+    files = {
+        "case/postProcessing/line/700/old_U.raw": "# old header\n",
+        "case/postProcessing/line/999/older_U.raw": "# older header\n",
+        "case/postProcessing/line/1000/line_U.raw": "# x Ux Uy Uz\n0 1 0 0\n",
+        "case/postProcessing/line/1000/line_p.raw": "# x p\n0 1\n",
+        "case/postProcessing/probes/0/p": probes,
+    }
+    lines = inventory_of(tmp_path, files).splitlines()
+    start = lines.index("case/postProcessing/line/: 3 time directories, latest 1000")
+    assert lines[start + 1 : start + 3] == [
+        "  case/postProcessing/line/1000/line_U.raw: # x Ux Uy Uz",
+        "  case/postProcessing/line/1000/line_p.raw: # x p",
+    ]
+    assert "case/postProcessing/probes/: 1 time directory, latest 0" in lines
+    assert "  case/postProcessing/probes/0/p: # Time p" in lines
+    assert not any("old" in line for line in lines)
+
+
+def test_inventory_of_a_case_without_output_says_so(tmp_path):
+    text = inventory_of(tmp_path, {"case/system/controlDict": "x"})
+    assert "Time directories in case/: none" in text
+    assert "case/postProcessing/: no function object output" in text
+
+
+def test_inventory_never_shows_a_data_row_or_binary_content(tmp_path):
+    base = "case/postProcessing/f/1"
+    files = {
+        f"{base}/data.xy": "123456.789 987654.321\n# 555.5 late comment\n",
+        f"{base}/table.csv": "xcoord,U_0\n123456.789,1\n",
+        f"{base}/empty.dat": "",
+        f"{base}/binary.vtk": b"# vtk DataFile Version 3.0\nPOINTS\n\x00\x01\x02\x00",
+        f"{base}/packed.gz": b"\x1f\x8b\x08\x00\x00\x00rest",
+        f"{base}/latin.dat": b"# caf\xe9 header\n1 2\n",
+        f"{base}/surface.vtp": '<?xml version="1.0"?>\n<VTKFile type="PolyData">\n',
+        f"{base}/long.dat": "# " + "h" * 300 + "\n123456.789\n",
+        f"{base}/many.dat": "".join(f"# Probe {i}\n" for i in range(2000)) + "# Time\n",
+        f"{base}/comments.dat": "# a\n# last header\n" + "123456.789 1\n" * 1000,
+    }
+    text = inventory_of(tmp_path, files)
+    shown = {
+        line.split(": ", 1)[0].rsplit("/", 1)[1]: line.split(": ", 1)[1]
+        for line in text.splitlines()
+        if line.startswith(f"  {base}/")
+    }
+    assert shown["data.xy"] == "(no header line)"
+    assert shown["table.csv"] == "(no header line)"
+    assert shown["empty.dat"] == "(no header line)"
+    for name in ("binary.vtk", "packed.gz", "latin.dat", "surface.vtp"):
+        assert shown[name] == "(not shown)", name
+    assert shown["long.dat"] == "# " + "h" * 198 + " (clipped)"
+    # The comment block is longer than what is read: the last line seen may not be the header.
+    assert shown["many.dat"].startswith("# Prob") and shown["many.dat"].endswith("(clipped)")
+    assert shown["comments.dat"] == "# last header"
+    for secret in ("123456", "987654", "555.5", "xcoord", "VTKFile", "vtk Data", "rest"):
+        assert secret not in text, secret
+
+
+def test_inventory_reads_at_most_4096_bytes_of_a_file(tmp_path, monkeypatch):
+    asked = []
+    original = RunDir.read_head
+
+    def spy(self, rel, max_bytes):
+        asked.append(max_bytes)
+        return original(self, rel, max_bytes)
+
+    monkeypatch.setattr(RunDir, "read_head", spy)
+    text = inventory_of(tmp_path, {"case/postProcessing/f/1/big.dat": "# h\n" + "1\n" * 600_000})
+    assert "big.dat: # h" in text and asked == [4096]
+
+
+@pytest.mark.parametrize("max_chars", [300, 4000])
+def test_inventory_is_capped(tmp_path, max_chars):
+    files = {f"case/postProcessing/f/1/file{i:03d}.dat": "# header\n" for i in range(200)}
+    files["case/5/U"] = "x"
+    kwargs = {} if max_chars == 4000 else {"max_chars": max_chars}
+    text = inventory_of(tmp_path, files, **kwargs)
+    assert len(text) <= max_chars
+    lines = text.splitlines()
+    left_out = re.fullmatch(r"\[(\d+) more entries not shown\]", lines[-1])
+    assert left_out
+    # Two lines for the time directories, one for the function object and one for each file.
+    assert len(lines) - 1 + int(left_out[1]) == 203
+
+
+def test_inventory_clips_a_very_long_list_of_fields(tmp_path):
+    files = {f"case/1/field_number_{i:04d}": "x" for i in range(500)}
+    files["case/postProcessing/f/1/a.dat"] = "# a\n"
+    text = inventory_of(tmp_path, files)
+    assert "case/postProcessing/f/1/a.dat: # a" in text
+    assert "(clipped)" in text and len(text) <= 4000
+
+
+def make_symlink(link, target, *, directory):
+    try:
+        os.symlink(target, link, target_is_directory=directory)
+    except (OSError, NotImplementedError):
+        pytest.skip("this platform or user cannot create symlinks")
+
+
+def test_inventory_skips_links(tmp_path):
+    outside = tmp_path / "outside"
+    (outside / "7777").mkdir(parents=True)
+    secret = outside / "7777" / "secret.dat"
+    secret.write_text("# SECRET header\n", encoding="utf-8")
+    setup = Setup(tmp_path / "s", with_case=False)
+    case = setup.ctx.run.root / "case"
+    (case / "5").mkdir(parents=True)
+    output = case / "postProcessing" / "f" / "1"
+    output.mkdir(parents=True)
+    make_symlink(case / "9000", outside / "7777", directory=True)
+    make_symlink(case / "5" / "linked_field", secret, directory=False)
+    make_symlink(case / "postProcessing" / "linked_object", outside, directory=True)
+    make_symlink(case / "postProcessing" / "f" / "8888", outside / "7777", directory=True)
+    make_symlink(output / "l.dat", secret, directory=False)
+    text = case_inventory(setup.ctx)
+    for name in ("SECRET", "secret", "9000", "8888", "linked", "l.dat", "7777"):
+        assert name not in text, name
+    assert "Time directories in case/: 1 (first 5; last 5)" in text
+    assert "case/postProcessing/f/: 1 time directory, latest 1" in text
+
+
+@pytest.mark.parametrize("linked", ["case", "case/postProcessing"])
+def test_inventory_does_not_follow_a_linked_top_directory(tmp_path, linked):
+    outside = tmp_path / "outside"
+    (outside / "postProcessing" / "obj" / "1").mkdir(parents=True)
+    (outside / "obj" / "1").mkdir(parents=True)
+    (outside / "4321").mkdir()
+    setup = Setup(tmp_path / "s", with_case=False)
+    link = setup.ctx.run.root / linked
+    link.parent.mkdir(parents=True, exist_ok=True)
+    make_symlink(link, outside, directory=True)
+    text = case_inventory(setup.ctx)
+    if linked == "case":
+        assert "4321" not in text
+    assert "obj" not in text
+
+
+def test_opening_message_includes_the_inventory(tmp_path):
+    setup = prepared(tmp_path)
+    text = setup.stage.opening_message(setup.ctx)
+    assert case_inventory(setup.ctx) in text
+    assert "Inventory of the solved case" in text
+    assert "case/postProcessing/line/100/line_U.xy: (no header line)" in text
+    assert "Field files in case/100/: U" in text
+
+
+def test_the_prompt_asks_for_an_early_script_from_the_inventory():
+    text = " ".join(load_prompt("analyst").text.split())
+    assert (
+        "Start from the inventory and write a first `post.py` early; then read what you need to "
+        "correct it and to make the convergence, conservation and plausibility checks."
+    ) in text
+    assert "read the ones that match your task first" in text  # the notes still come first

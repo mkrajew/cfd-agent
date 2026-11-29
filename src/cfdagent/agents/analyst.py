@@ -22,6 +22,10 @@ image, nothing else). It cannot read ``benchmarks/``: its readable paths are the
 case, the logs and its own attempt directories, and the knowledge tools reach only the notes and
 the tutorials.
 
+Its opening message holds an inventory of the solved case (``case_inventory``): the time
+directories, the fields and the function-object files with their header lines (no data), so
+that the first ``post.py`` can be written early.
+
 ``promote``: ``results/`` (``quantities.json`` and ``plots/*.png``) and ``analysis.md`` in the run
 directory.
 
@@ -35,6 +39,7 @@ import json
 import os
 import re
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -87,6 +92,16 @@ SUMMARY_SHOWN_CHARS = 8000
 SNAPSHOT_DIRS = ("logs", CASE_NAME)  # what the post-processing script must only read
 HASH_MAX_BYTES = 16 * 1024 * 1024  # a larger file is compared by size only
 MAX_CHANGES_SHOWN = 10
+# The inventory of the solved case in the opening message (``case_inventory``).
+POSTPROCESSING = f"{CASE_NAME}/postProcessing"
+INVENTORY_MAX_CHARS = 4000
+INVENTORY_LINE_CHARS = 600  # a long list of names must not push every other line out
+HEAD_BYTES = 4096  # read of each output file, to find its header
+HEADER_CHARS = 200
+_NOT_SHOWN = "[{} more entries not shown]"
+_TIME_NAME = re.compile(r"-?\d+(\.\d+)?([eE][-+]?\d+)?")
+# Control characters other than white space, and what bytes that are not UTF-8 decode to.
+_BINARY = re.compile(r"[\x00-\x08\x0b\x0e-\x1f\x7f�]")
 # OpenFOAM utilities the agent may run with ``run_utility``: a subset of the executor's own
 # allowlist (``executor.ops.UTILITIES``, which the executor enforces again). ``foamDictionary`` and
 # ``changeDictionary`` can edit files and ``checkMesh`` belongs to the Mesh stage.
@@ -177,6 +192,120 @@ def _snapshot(root: Path) -> dict[str, str]:
     return found
 
 
+def _entries(ctx: StageContext, rel: str) -> tuple[list[str], list[str]]:
+    """The names of the directories and of the regular files in ``rel``, sorted. Links,
+    junctions and special files are left out; a directory that cannot be used lists nothing."""
+    directories: list[str] = []
+    files: list[str] = []
+    try:
+        with os.scandir(ctx.run.path(rel)) as found:
+            for entry in found:
+                if entry.is_symlink() or getattr(entry, "is_junction", lambda: False)():
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    directories.append(entry.name)
+                elif entry.is_file(follow_symlinks=False):
+                    files.append(entry.name)
+    except (RunDirError, OSError):
+        return [], []
+    return sorted(directories), sorted(files)
+
+
+def _times(directories: list[str]) -> list[str]:
+    """The directory names that are numbers, in numeric order."""
+    return sorted((d for d in directories if _TIME_NAME.fullmatch(d)), key=float)
+
+
+def _printable(name: str) -> str:
+    return "".join(ch if ch.isprintable() else "?" for ch in name)
+
+
+def _header(ctx: StageContext, rel: str) -> str:
+    """The header of an output file: the last of its leading lines that start with ``#``.
+    Never a data row: a file without such a line, and binary or XML content, gives a mark."""
+    try:
+        cut = ctx.run.path(rel).lstat().st_size > HEAD_BYTES
+        head = ctx.run.read_head(rel, HEAD_BYTES)
+    except (RunDirError, OSError):
+        return "(not shown)"
+    if cut:
+        head = head.rstrip("�")  # a character that the cut split in two
+    if _BINARY.search(head) or head.lstrip("﻿ \t\r\n").startswith("<"):
+        return "(not shown)"
+    lines = head.split("\n")
+    comments = 0
+    while comments < len(lines) and lines[comments].startswith("#"):
+        comments += 1
+    if not comments:
+        return "(no header line)"
+    # When what was read ends inside the comment block, a later line may be the real header.
+    unfinished = cut and (comments == len(lines) or lines[comments:] == [""])
+    header = " ".join(lines[comments - 1].split())
+    if len(header) > HEADER_CHARS or unfinished:
+        return f"{header[:HEADER_CHARS]} (clipped)"
+    return header
+
+
+def _inventory_entries(ctx: StageContext) -> list[Callable[[], str]]:
+    """One function per line of the inventory, so that a line which is cut costs no read."""
+    entries: list[Callable[[], str]] = []
+
+    def add(text: str) -> None:
+        entries.append(lambda: text)
+
+    times = _times(_entries(ctx, CASE_NAME)[0])
+    if not times:
+        add(f"Time directories in {CASE_NAME}/: none")
+    else:
+        add(
+            f"Time directories in {CASE_NAME}/: {len(times)} "
+            f"(first {times[0]}; last {', '.join(times[-3:])})"
+        )
+        fields = _entries(ctx, f"{CASE_NAME}/{times[-1]}")[1]
+        listed = ", ".join(map(_printable, fields)) or "none"
+        add(f"Field files in {CASE_NAME}/{times[-1]}/: {listed}")
+    objects = _entries(ctx, POSTPROCESSING)[0]
+    if not objects:
+        add(f"{POSTPROCESSING}/: no function object output")
+    for name in objects:
+        base = f"{POSTPROCESSING}/{name}"
+        written = _times(_entries(ctx, base)[0])
+        count = f"{len(written)} time director{'y' if len(written) == 1 else 'ies'}"
+        if not written:
+            add(f"{_printable(base)}/: {count}")
+            continue
+        add(f"{_printable(base)}/: {count}, latest {written[-1]}")
+        latest = f"{base}/{written[-1]}"
+        directories, files = _entries(ctx, latest)
+        for directory in directories:
+            add(f"  {_printable(f'{latest}/{directory}')}/: a directory, not listed")
+        for file in files:
+            rel = f"{latest}/{file}"
+            entries.append(lambda rel=rel: f"  {_printable(rel)}: {_header(ctx, rel)}")
+    return entries
+
+
+def case_inventory(ctx: StageContext, max_chars: int = INVENTORY_MAX_CHARS) -> str:
+    """What the solved ``case/`` holds, in at most ``max_chars`` characters: its time
+    directories, the field files of the last one, and for each function object the files of its
+    latest time directory, each with its header line and no data."""
+    entries = _inventory_entries(ctx)
+    lines: list[str] = []
+    used = -1  # no newline before the first line
+    for index, entry in enumerate(entries):
+        line = entry()
+        if len(line) > INVENTORY_LINE_CHARS:
+            line = f"{line[:INVENTORY_LINE_CHARS]} (clipped)"
+        after = len(entries) - index - 1
+        reserved = len(_NOT_SHOWN.format(after)) + 1 if after else 0
+        if used + 1 + len(line) + reserved > max_chars:
+            lines.append(_NOT_SHOWN.format(after + 1))
+            break
+        lines.append(line)
+        used += 1 + len(line)
+    return "\n".join(lines)
+
+
 class AnalystStage(KnowledgeTools, Stage):
     """Stage 6: post-process the solved case with a script; gate the quantities and the analysis."""
 
@@ -216,6 +345,9 @@ class AnalystStage(KnowledgeTools, Stage):
             "reliable the solution is and interpret it.\n\n"
             f"{json.dumps(plan, indent=2)}\n\n"
             f"Summary of the solver run ({SOLVER_SUMMARY}):\n{self._summary_text(ctx)}\n\n"
+            "Inventory of the solved case, taken when this stage started (paths relative to the "
+            "run directory; of an output file only the header line is shown):\n"
+            f"{case_inventory(ctx)}\n\n"
             f"The requested outputs, with exactly these names and kinds: {outputs}.\n\n"
             f"Your attempt directory ({rel}) holds {CASE_NAME}/, "
             "a working copy of the solved case; the solved case itself is in case/ of the run "
