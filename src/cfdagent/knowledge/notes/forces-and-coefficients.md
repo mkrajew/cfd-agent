@@ -2,7 +2,7 @@
 
 Scope: the function objects `forces` and `forceCoeffs` of OpenFOAM ESI v2512 with an
 incompressible (kinematic) solver, and how to take their reference values from the task text.
-Statements marked "checked" were run on a small 2D case with `simpleFoam`. The output files
+Statements marked "checked" were run on a small 2D case. The output files
 are described in `openfoam-function-objects.md`.
 
 ## Rules
@@ -20,15 +20,26 @@ are described in `openfoam-function-objects.md`.
    with "Could not find rho:rho in database". A compressible solver has a `rho` field and no
    `rhoInf` is given for `forces` in its stock set-up (pressure is in Pa there).
 3. `forces`: `type forces; libs (forces); patches (<body patches>); rho rhoInf; rhoInf <rho>;
-   CofR (x y z); writeControl timeStep; writeInterval 1;`. `patches` lists the wall patches of
-   the body only (names as in `constant/polyMesh/boundary`), not the domain boundaries. A name
-   that matches nothing is only a warning ("Cannot find any patch or group names matching"),
-   and the output stays at zero.
-4. `forceCoeffs`: the same entries plus `liftDir (...)`, `dragDir (...)`, `pitchAxis (...)`,
-   `magUInf`, `lRef`, `Aref`. `CofR` is required: without it the run stops with "Entry
-   'origin' not found". `rhoInf` is read as well (the stock include calls it "redundant, but currently read in"). Directions are unit vectors:
-   `dragDir` along the free stream, `liftDir` perpendicular to it in the flow plane,
-   `pitchAxis` perpendicular to both (the out-of-plane axis of a 2D case).
+   CofR (x y z); writeControl timeStep; writeInterval 1;`. Write `libs (forces);` in the entry:
+   the `libs` of another function object (`solverInfo`, `sets`) does not load it, and without it
+   there is only a warning ("Unknown function type forces"), the object is dropped and the run
+   goes on (checked). `patches` lists the wall patches of the body only (names or patch groups of
+   `constant/polyMesh/boundary`), not the domain boundaries. A name that matches nothing is only
+   a warning ("Cannot find any patch or group names matching"): it is left out of the force, and
+   with no match at all the output stays at zero (checked).
+4. `forceCoeffs`: the same entries plus `liftDir (...)`, `dragDir (...)`, `magUInf`, `lRef`,
+   `Aref`. `rhoInf` is read as well (the stock include calls it "redundant, but currently read
+   in"). `rhoInf`, `magUInf`, `lRef` and `Aref` must be above zero (checked: the run stops).
+   With `CofR`, the axes come from `liftDir` and `dragDir`: `dragDir` along the free stream,
+   `liftDir` perpendicular to it in the flow plane. At another angle v2512 keeps `liftDir` and
+   turns `dragDir` without a warning; parallel directions only warn and give other axes, and a
+   zero one stops the run or gives other axes (checked). `pitchAxis` is not read: v2512 makes it
+   from `liftDir` and `dragDir` (checked), so do not rely on one you write.
+   Without `CofR`, v2512 reads `origin` plus `rotation`, or one pair of `(e1, e2)`, `(e2, e3)`,
+   `(e3, e1)` or `(axis, direction)`, and does not read `liftDir` and `dragDir`: drag is then
+   along `e1` and lift along `e3` (checked). With neither, the run stops with "Entry 'origin'
+   not found". A `coordinateSystem` sub-dictionary wins over `CofR`, `liftDir` and `dragDir`.
+   Prefer the `CofR` form.
 5. The coefficient is `Cd = Fd / (0.5 * rhoInf * magUInf^2 * Aref)` (checked: `Cd` in
    `coefficient.dat` equals `total_x` of `force.dat` divided by that denominator), and moment
    coefficients divide by `0.5 * rhoInf * magUInf^2 * Aref * lRef` (checked the same way).
@@ -42,9 +53,9 @@ are described in `openfoam-function-objects.md`.
 8. `force.dat` has columns `total_x total_y total_z`, `pressure_x ...`, `viscous_x ...`
    (header in the file); `moment.dat` the same for moments about `CofR`; `coefficient.dat`
    has `Cd Cd(f) Cd(r) Cl Cl(f) Cl(r) CmPitch CmRoll CmYaw Cs Cs(f) Cs(r)` (f and r: front and
-   rear halves along `dragDir`). Read the header for the order and for the axes it prints
-   (`sideDir`, `pitchAxis`): they can be the negative of the vectors you gave, which flips
-   the sign of the moment coefficients.
+   rear halves along `dragDir`). Read the header for the order and for the axes it prints:
+   `sideDir` and `pitchAxis` are `liftDir` x `dragDir`, which can point against the
+   out-of-plane axis you expect and then flips the sign of `CmPitch`.
 9. Reading the result: a steady run's value is the last row, after the residuals have fallen
    (the first rows are the start-up transient). An unsteady run oscillates: report the mean
    over a whole number of periods after the start-up transient, plus the amplitude and the
@@ -66,7 +77,7 @@ forcesBody
     patches (bodyWall);
     rho rhoInf;  rhoInf <density>;
     CofR (<x> <y> <z>);
-    liftDir (0 1 0);  dragDir (1 0 0);  pitchAxis (0 0 1);
+    liftDir (0 1 0);  dragDir (1 0 0);
     magUInf <U>;  lRef <L>;  Aref <A>;
     writeControl timeStep;  writeInterval 1;
 }
@@ -76,7 +87,9 @@ forcesBody
 
 - Missing `rhoInf` or `CofR` (the run stops), or `rhoInf 1` for a fluid whose density is not 1
   while the task asks for newtons.
-- `patches` naming the whole domain boundary, or a wrong name (warning only, zeros).
+- No `libs (forces);` (warning only, no force output).
+- `patches` naming the whole domain boundary, or a wrong name (warning only; zeros or a
+  force without that patch).
 - `Aref` or `lRef` not the reference of the task (a different length than the one the task
   names) and `Aref` for 1 m of depth in a case that is `thickness` thick.
 - `dragDir` not along the incoming flow, so drag and lift swap or mix.
