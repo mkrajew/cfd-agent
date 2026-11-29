@@ -136,6 +136,18 @@ def test_from_json_builds_steps(tmp_path):
         backend.chat(MESSAGES, MODEL)
 
 
+def test_from_json_accepts_cached_tokens_in_a_usage(tmp_path):
+    usage = {"prompt_tokens": 50, "completion_tokens": 7, "cached_tokens": 32}
+    steps = [{"content": "a", "usage": usage}, {"raise": "LLMError", "usage": usage}]
+    path = tmp_path / "script.json"
+    path.write_text(json.dumps(steps), encoding="utf-8")
+    backend = ScriptedBackend.from_json(path)
+    assert backend.chat(MESSAGES, MODEL).usage == Usage(50, 7, None, 32)
+    with pytest.raises(LLMError) as info:
+        backend.chat(MESSAGES, MODEL)
+    assert info.value.usage == Usage(50, 7, None, 32)
+
+
 def test_from_json_rejects_unknown_error_class_and_bad_shape(tmp_path):
     path = tmp_path / "bad.json"
     path.write_text(json.dumps([{"raise": "ValueError", "message": "x"}]), encoding="utf-8")

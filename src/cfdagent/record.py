@@ -62,6 +62,8 @@ MAX_CRITIC_REASON_CHARS = 500
 MAX_CRITIC_INSTRUCTION_CHARS = 1000  # the same cap as a route request
 MAX_KNOWLEDGE_READS = 200  # paths an agent asked to read from the knowledge base
 MAX_KNOWLEDGE_PATH_CHARS = 200
+MAX_SERVED_MODELS = 10
+MAX_SERVED_MODEL_CHARS = 100
 SOFT_RECORD_BYTES = 1_500_000  # above this the attempt errors are cut down (limit is 2 MB)
 SHRUNK_ERRORS = 5
 SHRUNK_ERROR_CHARS = 200
@@ -277,7 +279,8 @@ class RunRecord(BaseModel):
     cfdagent_version: str
     stages: list[StageRecord] = Field(default_factory=list)
     fix_loops: list[FixLoopRecord] = Field(default_factory=list)
-    tokens_in: int = Field(default=0, ge=0)
+    tokens_in: int = Field(default=0, ge=0)  # all input tokens, the cached ones included
+    tokens_in_cached: int = Field(default=0, ge=0)
     tokens_out: int = Field(default=0, ge=0)
     cost_usd: float = Field(default=0.0, ge=0)
     cost_estimated: bool = False
@@ -293,6 +296,14 @@ class RunRecord(BaseModel):
     critic_agreement: bool | None = None
     # Blind-evaluation audit: every file path an agent asked to read through ``read_knowledge``.
     knowledge_reads: list[str] = Field(default_factory=list)
+    # The model names the service put in its replies, distinct, in order of first reply: the
+    # deployment behind a name can change on the service side (ADR-0010).
+    served_models: list[str] = Field(default_factory=list)
+
+    @field_validator("served_models")
+    @classmethod
+    def _clean_served_models(cls, value: list[str]) -> list[str]:
+        return [redact(item, MAX_SERVED_MODEL_CHARS) for item in value[:MAX_SERVED_MODELS]]
 
     @field_validator("knowledge_reads")
     @classmethod
@@ -513,7 +524,8 @@ def write_summary(
     estimated = " (estimated from text length for some calls)" if record.cost_estimated else ""
     lines += [
         f"- Wall time: {record.wall_seconds:.0f} s",
-        f"- Tokens: {record.tokens_in} in, {record.tokens_out} out",
+        f"- Tokens: {record.tokens_in} in ({record.tokens_in_cached} cached), "
+        f"{record.tokens_out} out",
         f"- LLM cost: {record.cost_usd:.4f} USD{estimated}",
         "",
         "## Stages",

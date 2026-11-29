@@ -54,6 +54,7 @@ def _build_usage(raw: Any) -> Usage | None:
             prompt_tokens=raw["prompt_tokens"],
             completion_tokens=raw["completion_tokens"],
             reasoning_tokens=raw.get("reasoning_tokens"),
+            cached_tokens=raw.get("cached_tokens"),
         )
     except KeyError as exc:
         raise ValueError(f"usage lacks the key {exc.args[0]!r}") from exc
@@ -126,8 +127,8 @@ class ScriptedBackend:
         """Load a script: a JSON list of steps.
 
         A reply step is `{"content": str|null, "tool_calls": [{"id", "name", "arguments": {...}}],
-        "usage": {"prompt_tokens", "completion_tokens", "reasoning_tokens"?}|null,
-        "finish_reason": str|null}` (every key optional). An error step is
+        "usage": {"prompt_tokens", "completion_tokens", "reasoning_tokens"?,
+        "cached_tokens"?}|null, "finish_reason": str|null}` (every key optional). An error step is
         `{"raise": "<error class name>", "message": "...", "raw_text": "...", "usage": {...}|null,
         "status_code": int, "retryable": bool}` (`raw_text` for structured and truncated errors,
         `status_code` and `retryable` for `LLMTransportError`; `retryable` defaults from the

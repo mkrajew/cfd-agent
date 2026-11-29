@@ -38,13 +38,22 @@ class ToolCall:
 
 @dataclass(frozen=True)
 class Usage:
+    """Token counts of one call. ``cached_tokens`` is the part of ``prompt_tokens`` that the
+    service read from its prompt cache (``None``: not reported)."""
+
     prompt_tokens: int
     completion_tokens: int
     reasoning_tokens: int | None
+    cached_tokens: int | None = None
 
 
 def _is_count(value: Any) -> bool:
     return type(value) is int and value >= 0
+
+
+def cached_count_is_plausible(cached: Any, prompt_tokens: int) -> bool:
+    """True if ``cached`` is an int (not bool) from 0 to ``prompt_tokens``."""
+    return _is_count(cached) and cached <= prompt_tokens
 
 
 def usage_is_known(usage: Usage | None) -> bool:
@@ -59,7 +68,8 @@ def _usage_from_sdk(raw: Any) -> Usage | None:
 
     The SDK does not validate responses, so a service can send `{}`, nulls, one field only,
     negative numbers or strings. Any of that is "unknown" (never 0); the cost tracker then
-    estimates from text length.
+    estimates from text length. An implausible cached or reasoning count is dropped alone: the
+    other counts stay.
     """
     if raw is None:
         return None
@@ -68,7 +78,13 @@ def _usage_from_sdk(raw: Any) -> Usage | None:
     if not (_is_count(prompt) and _is_count(completion)):
         return None
     reasoning = getattr(getattr(raw, "completion_tokens_details", None), "reasoning_tokens", None)
-    return Usage(prompt, completion, reasoning if _is_count(reasoning) else None)
+    cached = getattr(getattr(raw, "prompt_tokens_details", None), "cached_tokens", None)
+    return Usage(
+        prompt,
+        completion,
+        reasoning if _is_count(reasoning) else None,
+        cached if cached_count_is_plausible(cached, prompt) else None,
+    )
 
 
 @dataclass(frozen=True)
@@ -77,7 +93,8 @@ class ChatResult:
 
     `usage` is `None` when the service reported none or an implausible one (unknown, never 0);
     `CostTracker` then estimates from text length. `finish_reason` is the service's value
-    ("stop", "tool_calls", "length", ...) or `None` if it sent none.
+    ("stop", "tool_calls", "length", ...) or `None` if it sent none. `served_model` is the
+    response's `model` field, the model the service says answered, or `None`.
     """
 
     content: str | None
@@ -88,6 +105,7 @@ class ChatResult:
     finish_reason: str | None = None
     # True when the tool calls were read from the raw tokens (see `recover_dropped_calls`).
     recovered: bool = False
+    served_model: str | None = None
 
 
 # A tool call as the model writes it in the harmony format of gpt-oss, on the commentary channel
@@ -481,6 +499,7 @@ class LLMClient:
         if response_schema is not None:
             parsed = parse_structured(response_schema, content, choice.finish_reason, usage)
 
+        served = getattr(response, "model", None)  # the SDK does not validate it
         return ChatResult(
             content=content,
             tool_calls=tool_calls,
@@ -489,4 +508,5 @@ class LLMClient:
             raw=response.model_dump(warnings=False),
             finish_reason=finish_reason,
             recovered=recovered,
+            served_model=served if isinstance(served, str) and served else None,
         )
