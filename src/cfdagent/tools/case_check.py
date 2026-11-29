@@ -13,6 +13,7 @@ OpenFOAM:
   ``endTime`` above ``startTime``;
 * the files and entries the solver reads exist (``case_requirements``: transport and turbulence
   properties, scheme dictionaries, linear solvers, pressure reference), all missing ones at once;
+* ``forces`` and ``forceCoeffs`` function objects are complete (``function_objects``);
 * a uniform value has the shape of its field (a vector in a vector field, a number in a scalar one).
 
 All problems are collected and returned together. The parser is a small, tolerant reader of the
@@ -64,7 +65,12 @@ SURFACE_PATCH_TYPES = frozenset(
 )
 DIRECTIVES = "#"  # key under which a dictionary records the ``#...`` directives it contains
 
-_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|//[^\n]*|/\*.*?\*/|[{};()]|[^\s{};()"]+', re.DOTALL)
+_TOKEN = re.compile(
+    r'"(?:[^"\\]|\\.)*"|//[^\n]*|/\*.*?\*/'
+    r'|\$\{[^{}\s;"]*\}'  # ``${name}`` is one word: its braces open no block
+    r'|[{};()]|[^\s{};()"]+',
+    re.DOTALL,
+)
 _PUNCTUATION = frozenset("{};()")
 _NESTED_QUANTIFIER = re.compile(r"[)\]][*+{]")  # a repeated group: a regex that can blow up
 _QUANTIFIER = re.compile(r"[*+?{]")
@@ -89,6 +95,27 @@ class _ParseError(Exception):
     """The text is not a dictionary this reader understands."""
 
 
+def _skip_lists(tokens: list[str], i: int) -> int:
+    """The index after the balanced ``( ... )`` lists that start at ``i`` (``i`` if none does)."""
+    open_lists = 0
+    while i < len(tokens) and (open_lists or tokens[i] == "("):
+        open_lists += {"(": 1, ")": -1}.get(tokens[i], 0)
+        i += 1
+    return i
+
+
+def _merge_into(first: Dictionary, second: Dictionary) -> None:
+    """Add the second block of a name to the first: the later entries win, sub-dictionaries
+    merge, and each directive is kept. In place, so that many repeats stay cheap."""
+    for key, value in second.items():
+        if key == DIRECTIVES:
+            first.setdefault(key, []).extend(value)
+        elif isinstance(value, dict) and isinstance(first.get(key), dict):
+            _merge_into(first[key], value)
+        else:
+            first[key] = value
+
+
 def _parse_block(tokens: list[str], i: int, depth: int, top: bool) -> tuple[Dictionary, int]:
     if depth > MAX_NESTING:
         raise _ParseError("nested too deeply")
@@ -103,10 +130,13 @@ def _parse_block(tokens: list[str], i: int, depth: int, top: bool) -> tuple[Dict
         if token == "{":
             key = statement[-1] if statement else ""
             block, i = _parse_block(tokens, i + 1, depth + 1, top=False)
-            if key.startswith("#") or key == ")":
-                # ``nu #eval{...}``, ``div(phi,k) {...}``: not a plain ``name { ... }`` block, so
-                # the entry cannot be read here. Record it as a directive: nothing is judged.
+            if key.startswith("#") or key == ")" or key.isdigit():
+                # ``nu #eval{...}``, ``div(phi,k) {...}``, the list ``1{name}``: not a plain
+                # ``name { ... }`` block, so the entry cannot be read here. Record it as a
+                # directive: nothing is judged.
                 out.setdefault(DIRECTIVES, []).append(key)
+            elif isinstance(out.get(key), dict):
+                _merge_into(out[key], block)  # as OpenFOAM does for a repeated name
             else:
                 out[key] = block
             statement = []
@@ -117,11 +147,20 @@ def _parse_block(tokens: list[str], i: int, depth: int, top: bool) -> tuple[Dict
             statement = []
             i += 1
             continue
-        if token.startswith("#") and not statement:
-            out.setdefault(DIRECTIVES, []).append(token)
+        if token.startswith("#"):
+            out.setdefault(DIRECTIVES, []).append(token)  # every one, also inside a statement
+            if not statement:
+                i += 1
+                if i < len(tokens) and tokens[i] not in _PUNCTUATION:
+                    i += 1  # the file or function the directive names (it has no ``;``)
+                if token == "#includeFunc":
+                    i = _skip_lists(tokens, i)  # its arguments: ``probes(p)``
+                continue
+        if token.startswith("$") and not statement and tokens[i + 1 : i + 2] != ["{"]:
+            # ``$name`` alone is a whole statement (a ``;`` may follow): kept as a key, so the
+            # next entry is not taken for its value
+            out.setdefault(token, [])
             i += 1
-            if i < len(tokens) and tokens[i] not in _PUNCTUATION:
-                i += 1  # the file or function the directive names (it has no ``;``)
             continue
         statement.append(token)
         i += 1
@@ -196,6 +235,17 @@ def _mesh_patches(case_dir: Path) -> tuple[dict[str, tuple[str, list[str]]], lis
     if not patches:
         return {}, [f"{label} lists no patch"]
     return patches, []
+
+
+def _patch_names(patches: dict[str, tuple[str, list[str]]]) -> frozenset[str]:
+    """The names a patch list may use: patches, their groups and ``wall``, the group OpenFOAM
+    itself makes of the wall patches."""
+    names = set(patches)
+    for kind, groups in patches.values():
+        names.update(groups)
+        if kind == "wall":
+            names.add("wall")
+    return frozenset(names)
 
 
 def _find_entry(
@@ -538,9 +588,10 @@ def check_case_consistency(
         problems += _field_files(case_dir, patches, fields, skipped)
     control_problems, settings = _control_problems(case_dir, solver, skipped)
     problems += control_problems
-    from cfdagent.tools import case_requirements  # imported here: it imports this module
+    from cfdagent.tools import case_requirements, function_objects  # both import this module
 
     problems += case_requirements.solver_problems(case_dir, solver, skipped, time_dependence)
+    problems += function_objects.force_problems(case_dir, solver, _patch_names(patches), skipped)
     data = {
         "patches": {name: kind for name, (kind, _groups_) in patches.items()},
         "fields": fields,

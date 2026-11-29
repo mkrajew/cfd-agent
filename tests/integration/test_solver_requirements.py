@@ -96,6 +96,30 @@ def test_solvers_run_without_velocity_solvers_when_the_momentum_predictor_is_off
     assert check_case_consistency(tmp_path, solver).ok
 
 
+@pytest.mark.parametrize("written", ["$common", "${common}"])
+@pytest.mark.parametrize("solver", SOLVERS)
+def test_the_entry_after_an_expansion_without_a_semicolon_is_read(tmp_path, solver, written):
+    """OpenFOAM needs no ``;`` after an expansion; the check must not lose the next entry."""
+    build(tmp_path, solver)
+    for name, key in (
+        ("system/controlDict", "application "),
+        ("system/controlDict", "endTime "),
+        ("system/controlDict", "writeInterval "),
+        ("system/fvSolution", "    pRefCell "),
+    ):
+        path = tmp_path / name
+        text = path.read_text(encoding="utf-8").replace(key, f"{written}\n{key}", 1)
+        assert f"{written}\n{key}" in text, key
+        if name == "system/controlDict" and "common { }" not in text:
+            text = text.replace(written, f"common {{ }}\n{written}", 1)
+        if name == "system/fvSolution":
+            text = text.replace("solvers\n", "common { }\nsolvers\n", 1)
+        path.write_text(text, encoding="utf-8")
+    assert solver_runs(tmp_path, solver)
+    result = check_case_consistency(tmp_path, solver)
+    assert result.ok, result.errors
+
+
 END_OF_SIMPLE = "    pRefValue 0;\n}\n"
 
 

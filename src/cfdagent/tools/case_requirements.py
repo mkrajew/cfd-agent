@@ -43,6 +43,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from cfdagent.tools import case_check as cc
+from cfdagent.tools.function_objects import FORCE_COEFFS_SKELETON
 
 Dictionary = cc.Dictionary
 
@@ -436,8 +437,7 @@ MONITOR_TYPES = frozenset(
 RESIDUAL_CONTROL = "residualControl"
 RESIDUAL_CONTROL_SKELETON = "{algorithm} {{ residualControl {{ p <tolerance>; U <tolerance>; }} }}"
 MONITOR_SKELETON = (
-    "functions { <name> { type forceCoeffs; libs (forces); patches (<patch>); "
-    "<the coefficient settings of the task>; writeControl timeStep; writeInterval 1; } }"
+    f"functions {{ <name> {{ {FORCE_COEFFS_SKELETON} writeControl timeStep; writeInterval 1; }} }}"
 )
 
 

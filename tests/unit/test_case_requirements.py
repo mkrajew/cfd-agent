@@ -420,10 +420,18 @@ def with_residual_control(files, algorithm, body="p 1e-5; U 1e-5;"):
     )
 
 
+# What a force entry needs to be complete (``function_objects``); other types ignore it.
+FORCE_SETTINGS = (
+    "patches (movingWall); rho rhoInf; rhoInf 1; CofR (0 0 0); liftDir (0 1 0); "
+    "dragDir (1 0 0); magUInf 1; lRef 1; Aref 1;"
+)
+
+
 def with_function_object(files, kind="forceCoeffs", name="coeffs"):
     files["system/controlDict"] += (
         f"functions\n{{\n    {name}\n    {{\n        type {kind};\n"
-        "        libs (forces);\n        writeControl timeStep;\n    }\n}\n"
+        f"        libs (forces);\n        {FORCE_SETTINGS}\n"
+        "        writeControl timeStep;\n    }\n}\n"
     )
 
 
