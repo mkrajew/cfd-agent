@@ -13,7 +13,9 @@ a patch of its name in the manifest, except the axis of an axisymmetric plan (an
 name or role; it has no face) and as many names as the manifest has ``empty`` or ``wedge`` patches
 with names the plan does not list (the Geometry gate lets those patches have any name; each of them
 absorbs one plan name). After the conversion: a boundary with a manifest patch must have faces in
-``polyMesh/boundary``. After ``check_mesh``: the cell count must not exceed ``limits.max_cells``.
+``polyMesh/boundary``. After ``check_mesh``: the cell count must not exceed the cell ceiling
+(``cell_ceiling``): ``limits.max_cells`` or, when lower, the cells at which the plan's run-time
+estimate, scaled with the cell count, reaches ``limits.max_runtime_minutes``.
 
 An axisymmetric mesh is one flat-faced cell through the wedge angle ``a``: its vertices lie on the
 true radii, but the faces between them are flat. The bounding box of such a mesh is therefore
@@ -45,6 +47,7 @@ from cfdagent.agents.knowledge_tools import KnowledgeTools
 from cfdagent.agents.planner import RESOURCE_PREFIX
 from cfdagent.agents.stage import CASESPEC_FROM_ATTEMPT, Stage, StageContext
 from cfdagent.agents.tools import FileScope, Tool
+from cfdagent.config import RunLimits
 from cfdagent.errors import ToolFailure
 from cfdagent.executor.protocol import CheckMeshArgs, ConvertMeshArgs, OpResponse, RunScriptArgs
 from cfdagent.gates import GateResult
@@ -205,6 +208,25 @@ def _meshless_problems(
     ]
 
 
+def cell_ceiling(spec: CaseSpec, limits: RunLimits) -> int:
+    """The largest mesh this run accepts.
+
+    ``limits.max_cells``, or the lower number of cells at which the plan's run-time estimate,
+    scaled in proportion to the cells, reaches ``limits.max_runtime_minutes``. It trusts the
+    plan's cost per cell, so it is optimistic when a finer mesh also needs a smaller time step or
+    more iterations. An estimate without positive finite cells and minutes sets no such limit.
+    """
+    estimate = spec.resource_estimate
+    minutes = estimate.runtime_minutes
+    if estimate.cells <= 0 or not (math.isfinite(minutes) and minutes > 0):
+        return limits.max_cells
+    # the ratio first: an estimate at the run limit gives exactly its own cell count
+    by_run_time = estimate.cells * (limits.max_runtime_minutes / minutes)
+    if not by_run_time < limits.max_cells:
+        return limits.max_cells
+    return math.floor(by_run_time)
+
+
 # ------------------------------------------------------------------ files the script could touch
 
 
@@ -301,6 +323,17 @@ class MeshStage(KnowledgeTools, Stage):
             "solver": spec.solver.model_dump(),
             "requested_outputs": [o.model_dump() for o in spec.requested_outputs],
         }
+        limits = ctx.config.limits
+        estimate = spec.resource_estimate
+        ceiling = cell_ceiling(spec, limits)
+        if ceiling < limits.max_cells:
+            ceiling_basis = (
+                f"the plan estimates {estimate.runtime_minutes:g} minutes of solver run time for "
+                f"{estimate.cells} cells, and the run allows {limits.max_runtime_minutes:g} "
+                f"minutes; the hard limit on cells, {limits.max_cells}, is higher"
+            )
+        else:
+            ceiling_basis = "the hard limit of the run on cells"
         extra = ""
         if spec.dimensionality == "axisymmetric":
             extra = (
@@ -316,10 +349,10 @@ class MeshStage(KnowledgeTools, Stage):
             "(MSH 2.2 ASCII) with one physical group per patch of the manifest. Choose the "
             "resolution from the physics of the plan, not only from mesh.target_cells: the mesh "
             "must resolve what requested_outputs asks for. Aim for about "
-            f"{spec.resource_estimate.cells} cells (the plan's resource estimate, which the run "
-            f"time was planned for); the hard limit of this run is {ctx.config.limits.max_cells} "
-            f'cells, and a mesh above it fails the check ("{RESOURCE_PREFIX.rstrip(":")}"). Units '
-            "are metres, as in the geometry."
+            f"{estimate.cells} cells (the plan's resource estimate, which the run time was "
+            f"planned for). The cell ceiling of this run is {ceiling} cells ({ceiling_basis}), "
+            f'and a mesh above it fails the check ("{RESOURCE_PREFIX.rstrip(":")}"). Units are '
+            "metres, as in the geometry."
             f"{extra}\n\n"
             "The script runs with the attempt directory as its working directory; every path in "
             f"it is relative to that directory: it reads {STEP_NAME} and {MANIFEST_FILE_NAME} "
@@ -510,19 +543,30 @@ class MeshStage(KnowledgeTools, Stage):
 
     @staticmethod
     def _cell_limit(ctx: StageContext, spec: CaseSpec, check: OpResponse) -> list[str]:
-        """The run's own limit on cells (the planner checks the plan against it, too)."""
+        """The run's own limits on the mesh: the cell ceiling (``cell_ceiling``)."""
         report = (check.data or {}).get("report")
         cells = report.get("n_cells") if isinstance(report, dict) else None
         if not isinstance(cells, int) or isinstance(cells, bool):
             raise ToolFailure(
                 "check_mesh passed without report.n_cells; the executor and the stage disagree"
             )
-        limit = ctx.config.limits.max_cells
-        if cells > limit:
+        limits = ctx.config.limits
+        ceiling = cell_ceiling(spec, limits)
+        if cells <= ceiling:
+            return []
+        estimate = spec.resource_estimate
+        if ceiling < limits.max_cells:  # the run time sets the ceiling, also far above max_cells
+            scaled = estimate.runtime_minutes * (cells / estimate.cells)
             return [
-                f"{RESOURCE_PREFIX} the mesh has {cells} cells but this run allows at most "
-                f"{limit}. Coarsen the mesh where the physics allows it (the plan's estimate is "
-                f"{spec.resource_estimate.cells} cells) and keep the resolution at walls and in "
-                "shear layers"
+                f"{RESOURCE_PREFIX} the mesh has {cells} cells. The plan estimates "
+                f"{estimate.runtime_minutes:g} minutes of solver run time for {estimate.cells} "
+                f"cells; scaled with the cell count that is {scaled:.1f} minutes for this mesh, "
+                f"and the limit of this run is {limits.max_runtime_minutes:g} minutes. This run "
+                f"allows at most {ceiling} cells. Coarsen the mesh where the physics allows it "
+                "and keep the resolution at walls and in shear layers"
             ]
-        return []
+        return [
+            f"{RESOURCE_PREFIX} the mesh has {cells} cells but this run allows at most "
+            f"{ceiling}. Coarsen the mesh where the physics allows it (the plan's estimate is "
+            f"{estimate.cells} cells) and keep the resolution at walls and in shear layers"
+        ]
