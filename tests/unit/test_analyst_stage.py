@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -883,9 +884,15 @@ def test_inventory_clips_a_very_long_list_of_fields(tmp_path):
 
 
 def make_symlink(link, target, *, directory):
+    """A symlink; on a Windows account that may not create one, a junction for a directory."""
     try:
         os.symlink(target, link, target_is_directory=directory)
     except (OSError, NotImplementedError):
+        if directory and sys.platform == "win32":
+            import _winapi
+
+            _winapi.CreateJunction(str(target), str(link))
+            return
         pytest.skip("this platform or user cannot create symlinks")
 
 
@@ -921,10 +928,10 @@ def test_inventory_does_not_follow_a_linked_top_directory(tmp_path, linked):
     link = setup.ctx.run.root / linked
     link.parent.mkdir(parents=True, exist_ok=True)
     make_symlink(link, outside, directory=True)
-    text = case_inventory(setup.ctx)
-    if linked == "case":
-        assert "4321" not in text
-    assert "obj" not in text
+    assert case_inventory(setup.ctx).splitlines() == [
+        "Time directories in case/: none",
+        "case/postProcessing/: no function object output",
+    ]
 
 
 def test_opening_message_includes_the_inventory(tmp_path):
@@ -943,3 +950,19 @@ def test_the_prompt_asks_for_an_early_script_from_the_inventory():
         "correct it and to make the convergence, conservation and plausibility checks."
     ) in text
     assert "read the ones that match your task first" in text  # the notes still come first
+
+
+def test_the_prompt_says_what_a_function_object_time_directory_is_named_after():
+    text = " ".join(load_prompt("analyst").text.split())
+    assert "wrote at its latest time" not in text
+    assert "For sampled sets and surfaces that directory is named after the write time." in text
+    assert "For time histories" in text and "named after the start time of the run" in text
+    assert "can be a history that begins at time 0" in text
+
+
+def test_the_prompt_tells_to_correct_the_early_script_before_the_check():
+    text = " ".join(load_prompt("analyst").text.split())
+    assert (
+        "Finish that before you call `check_stage`: the gate checks only the form of the output, "
+        "and a pass ends the stage."
+    ) in text

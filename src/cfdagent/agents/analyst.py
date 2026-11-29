@@ -101,7 +101,7 @@ HEADER_CHARS = 200
 _NOT_SHOWN = "[{} more entries not shown]"
 _TIME_NAME = re.compile(r"-?\d+(\.\d+)?([eE][-+]?\d+)?")
 # Control characters other than white space, and what bytes that are not UTF-8 decode to.
-_BINARY = re.compile(r"[\x00-\x08\x0b\x0e-\x1f\x7f�]")
+_BINARY = re.compile(r"[\x00-\x08\x0b\x0e-\x1f\x7f\ufffd]")
 # OpenFOAM utilities the agent may run with ``run_utility``: a subset of the executor's own
 # allowlist (``executor.ops.UTILITIES``, which the executor enforces again). ``foamDictionary`` and
 # ``changeDictionary`` can edit files and ``checkMesh`` belongs to the Mesh stage.
@@ -229,8 +229,8 @@ def _header(ctx: StageContext, rel: str) -> str:
     except (RunDirError, OSError):
         return "(not shown)"
     if cut:
-        head = head.rstrip("�")  # a character that the cut split in two
-    if _BINARY.search(head) or head.lstrip("﻿ \t\r\n").startswith("<"):
+        head = head.rstrip("\ufffd")  # a character that the cut split in two
+    if _BINARY.search(head) or head.lstrip("\ufeff \t\r\n").startswith("<"):
         return "(not shown)"
     lines = head.split("\n")
     comments = 0
