@@ -277,6 +277,11 @@ class RunRecord(BaseModel):
     prompt_versions: dict[str, str] = Field(default_factory=dict)  # agent -> 12-hex hash
     image_id: str | None = None
     cfdagent_version: str
+    # What the run was configured with (ADR-0010): the commit the host was set up from
+    # (``CFDAGENT_COMMIT``) and the run's own limits. ``None`` in a record from before M3.
+    source_commit: str | None = None
+    max_cost_usd: float | None = Field(default=None, ge=0)
+    wall_clock_s: float | None = Field(default=None, ge=0)
     stages: list[StageRecord] = Field(default_factory=list)
     fix_loops: list[FixLoopRecord] = Field(default_factory=list)
     tokens_in: int = Field(default=0, ge=0)  # all input tokens, the cached ones included

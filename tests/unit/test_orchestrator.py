@@ -308,6 +308,47 @@ def test_cached_tokens_reach_the_record_and_lower_the_cost(tmp_path):
     assert "- Tokens: 1000000 in (900000 cached), 100000 out" in summary
 
 
+COMMIT = "0123456789abcdef" * 2 + "01234567"  # 40 hexadecimal characters
+
+
+def test_record_stores_commit_cap_and_wall_clock(tmp_path, monkeypatch):
+    monkeypatch.setenv("CFDAGENT_COMMIT", COMMIT)
+    seen = {}
+
+    def peek(ctx):  # the record is complete from the first write, not only at the end
+        seen.update(json.loads((ctx.run.root / "run_record.json").read_text(encoding="utf-8")))
+
+    config = RunConfig.default().model_copy(
+        update={"limits": RunLimits(max_cost_usd=2.5, wall_clock_s=14400)}
+    )
+    result = go(tmp_path, FakeStep("one", action=peek), config=config)
+    on_disk = read_record(RunDir(result.run_dir))
+    for record in (result.record, on_disk):
+        assert (record.source_commit, record.max_cost_usd, record.wall_clock_s) == (
+            COMMIT,
+            2.5,
+            14400,
+        )
+    assert (seen["source_commit"], seen["max_cost_usd"], seen["wall_clock_s"]) == (
+        COMMIT,
+        2.5,
+        14400,
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [None, "", "main", "v0.3.0", COMMIT[:7], COMMIT[:-1], COMMIT + "0", "g" * 40, COMMIT + "\n0"],
+)
+def test_record_keeps_only_a_full_commit_id(tmp_path, monkeypatch, value):
+    if value is None:
+        monkeypatch.delenv("CFDAGENT_COMMIT", raising=False)
+    else:
+        monkeypatch.setenv("CFDAGENT_COMMIT", value)
+    result = go(tmp_path, FakeStep("one"))
+    assert result.record.source_commit is None
+
+
 def test_an_unpriced_model_is_refused_before_anything_is_created(tmp_path):
     config = RunConfig.default()
     models = {

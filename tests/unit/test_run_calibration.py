@@ -164,6 +164,59 @@ def test_exit_code_is_one_when_a_step_failed(fixture_dir, fake_calibrate):
     assert rc.main([str(fixture_dir), "--benchmark", "cavity-re100"]) == 1
 
 
+def fake_repository(tmp_path) -> Path:
+    """A repository root with one development and one made-up generality benchmark."""
+    for name, base in (
+        ("demo-dev", tmp_path / "benchmarks"),
+        ("demo-hidden", tmp_path / "benchmarks" / "generality"),
+    ):
+        directory = base / name
+        directory.mkdir(parents=True)
+        (directory / "task.md").write_text("# A demo task\n", encoding="utf-8")
+        (directory / "benchmark.toml").write_text(
+            f'id = "{name}"\nfamily = "demo"\ntask_file = "task.md"\ncitation = "Demo (1999)"\n\n'
+            '[[criteria]]\nquantity = "q"\nkind = "scalar"\nmetric = "in_range"\n'
+            "reference_range = [0.0, 1.0]\n",
+            encoding="utf-8",
+        )
+    return tmp_path
+
+
+def test_calibration_needs_allow_generality_for_a_generality_id(tmp_path, fixture_dir, monkeypatch):
+    root = fake_repository(tmp_path)
+    for name in ("geometry.py", "mesh.py", "post.py"):
+        (fixture_dir / name).write_text("")
+    (fixture_dir / "case").mkdir()
+    scored = []
+
+    def steps(directory, benchmark, *args, **kwargs):
+        scored.append((benchmark.id, benchmark.task_set))
+
+    monkeypatch.setattr(rc, "_run_steps", steps)
+    with pytest.raises(rc.CalibrationUsageError, match="unknown benchmark 'demo-hidden'") as no:
+        rc.calibrate(fixture_dir, "demo-hidden", repo_root=root)
+    assert str(no.value).endswith("known: demo-dev")
+    assert scored == []
+
+    rc.calibrate(fixture_dir, "demo-hidden", repo_root=root, allow_generality=True)
+    rc.calibrate(fixture_dir, "demo-dev", repo_root=root, allow_generality=True)
+    assert scored == [("demo-hidden", "generality"), ("demo-dev", "development")]
+
+
+def test_an_unknown_id_never_lists_the_generality_ids(tmp_path, fixture_dir):
+    root = fake_repository(tmp_path)
+    with pytest.raises(rc.CalibrationUsageError, match="unknown benchmark 'nope'") as no:
+        rc.calibrate(fixture_dir, "nope", repo_root=root, allow_generality=True)
+    assert "demo-dev" in str(no.value) and "demo-hidden" not in str(no.value)
+
+
+def test_the_allow_generality_option_is_passed_to_calibrate(fixture_dir, fake_calibrate):
+    calls = fake_calibrate(result(PASSING))
+    rc.main([str(fixture_dir), "--benchmark", "cavity-re100"])
+    rc.main([str(fixture_dir), "--benchmark", "cavity-re100", "--allow-generality"])
+    assert [call[2]["allow_generality"] for call in calls] == [False, True]
+
+
 def test_missing_fixture_directory_is_a_usage_error(tmp_path, capsys):
     assert rc.main([str(tmp_path / "nope"), "--benchmark", "cavity-re100"]) == 2
     assert "not a directory" in capsys.readouterr().err

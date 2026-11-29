@@ -154,6 +154,16 @@ def test_old_record_without_cached_fields_loads(run):
     assert loaded.tokens_in == 9
 
 
+def test_old_record_without_commit_and_limit_fields_loads(run):
+    write_record(run, make_record(status="completed", finished_at=NOW))
+    document = json.loads((run.root / "run_record.json").read_text())
+    for key in ("source_commit", "max_cost_usd", "wall_clock_s"):
+        assert document.pop(key) is None
+    (run.root / "run_record.json").write_text(json.dumps(document), encoding="utf-8")
+    loaded = read_record(run)
+    assert (loaded.source_commit, loaded.max_cost_usd, loaded.wall_clock_s) == (None, None, None)
+
+
 def make_verdict(**changes) -> CriticVerdict:
     fields = {
         "verdict": "partial",
