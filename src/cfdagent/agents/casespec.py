@@ -18,6 +18,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+# The solvers the pipeline runs. The plan gate rejects any other ``solver.suggested_solver``.
+KNOWN_SOLVERS = ("icoFoam", "simpleFoam", "pimpleFoam")
+
 
 class _Closed(BaseModel):
     model_config = ConfigDict(extra="forbid")

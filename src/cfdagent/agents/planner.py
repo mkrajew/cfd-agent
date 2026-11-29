@@ -44,7 +44,7 @@ import re
 
 from pydantic import ValidationError
 
-from cfdagent.agents.casespec import BoundingBox, CaseSpec
+from cfdagent.agents.casespec import KNOWN_SOLVERS, BoundingBox, CaseSpec
 from cfdagent.agents.loop import (
     MAX_REASON_CHARS,
     ModelConversation,
@@ -405,8 +405,40 @@ def _boundary_errors(spec: CaseSpec) -> list[str]:
     return errors
 
 
+def _solver_choice_errors(spec: CaseSpec) -> list[str]:
+    """The suggested solver must be one the pipeline runs, and one that can solve the plan: the
+    solver gate routes a failed run to Case Setup or Mesh only, so a wrong choice cannot be
+    repaired later. Each message points to a choice that also passes the other checks here."""
+    solver = spec.solver.suggested_solver
+    if solver not in KNOWN_SOLVERS:
+        return [
+            f"solver.suggested_solver is `{_shown(solver)}`, which this pipeline does not run. It "
+            "runs only `icoFoam` (transient; laminar, Newtonian), `simpleFoam` (steady; laminar "
+            "or with a turbulence model) and `pimpleFoam` (transient; laminar or with a "
+            "turbulence model), all for a single phase of constant density with no energy "
+            "equation. Never change the physics to fit a solver. If one of the three solves the "
+            "equations the task needs, choose it; otherwise name the solver you would need and "
+            "why in `assumptions`; failing this check is then the correct result."
+        ]
+    if solver == "simpleFoam" and spec.time_dependence == "transient":
+        return [
+            'solver.suggested_solver is `simpleFoam`, but time_dependence is "transient". '
+            "`simpleFoam` is a steady solver: choose `pimpleFoam`, or `icoFoam` only if the flow "
+            'is laminar and Newtonian. Set time_dependence to "steady" only if the flow is '
+            "steady"
+        ]
+    if solver == "icoFoam" and spec.flow_regime == "turbulent":
+        return [
+            'solver.suggested_solver is `icoFoam`, but flow_regime is "turbulent". `icoFoam` '
+            "solves laminar Newtonian flow only: choose `pimpleFoam` for a transient plan or "
+            "`simpleFoam` for a steady one, with a turbulence model. Set flow_regime to "
+            '"laminar" only if the flow is laminar'
+        ]
+    return []
+
+
 def _solver_errors(spec: CaseSpec) -> list[str]:
-    errors = []
+    errors = _solver_choice_errors(spec)
     end = spec.solver.end_time_s
     step = spec.solver.time_step_s
     end_ok = _positive(end)

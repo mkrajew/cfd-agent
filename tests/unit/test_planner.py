@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 from test_casespec import SPEC, make_spec
 
+from cfdagent.agents import casespec
 from cfdagent.agents.casespec import CaseSpec
 from cfdagent.agents.planner import plan_gate, run_planner, stated_reynolds
 from cfdagent.agents.routing import RouteRequest
@@ -403,6 +404,10 @@ def wedge_geometry(angle) -> dict:
     return geometry(bbox=wedge_box, volume_m3=None, thickness_m=None, wedge_angle_deg=angle)
 
 
+# SPEC's solver is simpleFoam, a steady one: a transient plan needs another.
+TRANSIENT_SOLVER = {**SPEC["solver"], "suggested_solver": "pimpleFoam"}
+
+
 def gate_errors(**changes) -> list[str]:
     return plan_gate(make_spec(**changes), TASK, LIMITS).errors
 
@@ -623,13 +628,13 @@ def test_planner_gate_requires_the_estimate_to_cover_the_target_mesh():
 
 @pytest.mark.parametrize("step", [None, 0.0, -0.1, 1000.0, 2000.0, NAN])
 def test_planner_gate_requires_a_usable_time_step_for_transient_cases(step):
-    solver = {**SPEC["solver"], "time_step_s": step}  # end_time_s is 1000
+    solver = {**TRANSIENT_SOLVER, "time_step_s": step}  # end_time_s is 1000
     errors = gate_errors(time_dependence="transient", solver=solver)
     assert len(errors) == 1 and "time_step_s" in errors[0]
 
 
 def test_planner_gate_accepts_a_good_transient_step_and_ignores_the_step_when_steady():
-    solver = {**SPEC["solver"], "time_step_s": 0.5}
+    solver = {**TRANSIENT_SOLVER, "time_step_s": 0.5}
     assert gate_errors(time_dependence="transient", solver=solver) == []
     assert gate_errors(time_dependence="steady", solver=solver) == []
 
@@ -1307,7 +1312,7 @@ def test_a_steady_plan_cannot_ask_for_periodic_outputs():
     errors = gate_errors(time_dependence="steady", periodic_outputs=True)
     assert len(errors) == 1 and "periodic_outputs" in errors[0] and "transient" in errors[0]
     assert gate_errors(time_dependence="steady", periodic_outputs=False) == []
-    transient = {**SPEC["solver"], "time_step_s": 0.5}
+    transient = {**TRANSIENT_SOLVER, "time_step_s": 0.5}
     assert gate_errors(time_dependence="transient", periodic_outputs=True, solver=transient) == []
 
 
@@ -1357,3 +1362,102 @@ def test_end_time_is_described_as_the_iteration_count_for_a_steady_case():
     assert "steady" in description and "iterations" in description and "never 0" in description
     text = load_prompt("planner").text
     assert "never 0" in text
+
+
+# ---------------------------------------------------------------------------- the suggested solver
+
+
+def solver_errors(name, time_dependence="steady", flow_regime="laminar") -> list[str]:
+    step = 0.005 if time_dependence == "transient" else None
+    return gate_errors(
+        solver={"suggested_solver": name, "end_time_s": 100.0, "time_step_s": step},
+        time_dependence=time_dependence,
+        flow_regime=flow_regime,
+    )
+
+
+def test_plan_gate_rejects_an_unsupported_solver():
+    (error,) = solver_errors("pisoFoam", "transient")
+    for name in ("pisoFoam", *casespec.KNOWN_SOLVERS):
+        assert f"`{name}`" in error, name
+    assert "single phase of constant density with no energy equation" in error
+    assert "Never change the physics to fit a solver" in error
+    assert "`assumptions`" in error
+    assert not error.startswith("exceeds resources:")  # it does not use the resource retry
+
+
+def test_plan_gate_shortens_a_very_long_solver_name_in_its_message():
+    (error,) = solver_errors("x" * 500)
+    assert "x" * 41 not in error
+
+
+@pytest.mark.parametrize(
+    ("name", "time_dependence", "flow_regime"),
+    [
+        ("icoFoam", "transient", "laminar"),
+        ("icoFoam", "steady", "laminar"),  # a steady flow marched in time
+        ("simpleFoam", "steady", "laminar"),
+        ("simpleFoam", "steady", "turbulent"),
+        ("pimpleFoam", "transient", "laminar"),
+        ("pimpleFoam", "transient", "turbulent"),
+        ("pimpleFoam", "steady", "turbulent"),
+    ],
+)
+def test_plan_gate_accepts_every_supported_solver(name, time_dependence, flow_regime):
+    assert solver_errors(name, time_dependence, flow_regime) == []
+
+
+def test_the_planner_and_the_later_stages_share_one_list_of_solvers():
+    from cfdagent.agents.case_setup import KNOWN_SOLVERS
+
+    assert casespec.KNOWN_SOLVERS == ("icoFoam", "simpleFoam", "pimpleFoam")
+    assert KNOWN_SOLVERS is casespec.KNOWN_SOLVERS
+
+
+@pytest.mark.parametrize("flow_regime", ["laminar", "turbulent"])
+def test_plan_gate_rejects_simplefoam_for_a_transient_plan(flow_regime):
+    (error,) = solver_errors("simpleFoam", "transient", flow_regime)
+    assert "`simpleFoam` is a steady solver" in error
+    assert "choose `pimpleFoam`" in error
+    assert "`icoFoam` only if the flow is laminar and Newtonian" in error
+    assert '"steady" only if the flow is steady' in error
+
+
+@pytest.mark.parametrize(
+    ("time_dependence", "passes"), [("transient", "pimpleFoam"), ("steady", "simpleFoam")]
+)
+def test_plan_gate_rejects_icofoam_for_a_turbulent_plan(time_dependence, passes):
+    (error,) = solver_errors("icoFoam", time_dependence, "turbulent")
+    assert "`icoFoam` solves laminar Newtonian flow only" in error
+    assert "`pimpleFoam` for a transient plan" in error
+    assert "`simpleFoam` for a steady one" in error
+    assert "turbulence model" in error
+    assert '"laminar" only if the flow is laminar' in error
+    # the choice the message points to for this plan passes the other rule too
+    assert solver_errors(passes, time_dependence, "turbulent") == []
+
+
+def test_planner_prompt_names_every_supported_solver():
+    text = load_prompt("planner").text
+    (bullet,) = [line for line in text.splitlines() if line.startswith("- **Solver.**")]
+    for name in casespec.KNOWN_SOLVERS:
+        assert f"`{name}`" in bullet, name
+    assert "single phase of constant density with no energy equation" in bullet
+    assert "name the one you would need and say so in `assumptions`" in bullet
+
+
+def test_unsupported_solver_costs_a_planner_attempt_not_the_run(tmp_path):
+    unsupported = {**SPEC["solver"], "suggested_solver": "pisoFoam"}
+    steps = [
+        reply("Plan ready."),
+        reply(spec_json(solver=unsupported)),
+        reply("Reworked plan."),
+        reply(spec_json()),
+    ]
+    ctx, backend = make_ctx(tmp_path, steps)
+    outcome = run_planner(ctx, TASK)
+    assert outcome.ok and outcome.attempts == 2
+    assert "pisoFoam" in backend.calls[2].messages[-1]["content"]
+    assert ctx.casespec is not None and ctx.casespec.solver.suggested_solver == "simpleFoam"
+    stage = ctx.record.stages[-1]
+    assert [a.ok for a in stage.attempts] == [False, True]
