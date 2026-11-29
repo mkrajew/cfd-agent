@@ -21,8 +21,10 @@ from test_geometry_stage import (
     wedge_manifest,
 )
 
+from cfdagent.agents import mesh
 from cfdagent.agents.loop import run_stage
 from cfdagent.agents.mesh import GATE_TIMEOUT_S, SCRIPT_TIMEOUT_S, MeshStage
+from cfdagent.config import RunLimits
 from cfdagent.errors import ToolFailure
 from cfdagent.executor.protocol import OpResponse
 from cfdagent.llm.scripted import ScriptedBackend
@@ -1192,3 +1194,112 @@ def test_opening_messages_state_input_paths(tmp_path):
     assert "../../casespec.json" in text
     for name in ("geometry.step", "boundary_manifest.json", "mesh.msh"):
         assert name in text
+
+
+# ------------------------------------------------------------------ the run time after meshing
+
+# 53 minutes for 100 000 cells; the run limit is 90 minutes, so the ceiling is 169 811 cells.
+ESTIMATE = {"cells": 100_000, "runtime_minutes": 53.0, "memory_gb": 0.5}
+
+
+def timed(tmp_path, cells, estimate=ESTIMATE, **limits):
+    """A context whose plan carries ``estimate`` and whose mesh has ``cells`` cells."""
+    spec = plan(resource_estimate=estimate)
+    ctx = stage_ctx(tmp_path, spec=spec, check=check_with_cells(cells))
+    if limits:
+        ctx.config = ctx.config.model_copy(
+            update={"limits": ctx.config.limits.model_copy(update=limits)}
+        )
+    return ctx
+
+
+def test_cell_ceiling_follows_the_run_time_estimate():
+    limits = RunLimits()
+    assert limits.max_runtime_minutes == 90
+    assert mesh.cell_ceiling(plan(resource_estimate=ESTIMATE), limits) == 169_811
+
+
+def test_cell_ceiling_never_exceeds_the_cell_limit():
+    spec = plan(resource_estimate=ESTIMATE)
+    assert mesh.cell_ceiling(spec, RunLimits(max_cells=150_000)) == 150_000
+
+
+def test_cell_ceiling_of_an_estimate_at_the_run_limit_is_the_estimate():
+    estimate = {"cells": 100_000, "runtime_minutes": 7.3, "memory_gb": 0.5}
+    limits = RunLimits(max_runtime_minutes=7.3)
+    assert mesh.cell_ceiling(plan(resource_estimate=estimate), limits) == 100_000
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"cells": 0},
+        {"cells": -5},
+        {"runtime_minutes": 0.0},
+        {"runtime_minutes": -1.0},
+        {"runtime_minutes": math.nan},
+        {"runtime_minutes": math.inf},
+        {"runtime_minutes": 5e-324},  # the scaled count overflows a float
+    ],
+)
+def test_cell_ceiling_without_a_usable_estimate_is_the_cell_limit(changes):
+    spec = plan(resource_estimate={**ESTIMATE, **changes})
+    assert mesh.cell_ceiling(spec, RunLimits()) == RunLimits().max_cells
+
+
+def test_mesh_gate_rejects_a_mesh_whose_scaled_runtime_exceeds_the_limit(tmp_path):
+    result = gate(timed(tmp_path, 551_895))
+    assert not result.ok
+    (message,) = result.errors
+    assert message.startswith("exceeds resources:")
+    for needle in ("551895", "100000", "53 minutes", "292.5", "90 minutes", "169811"):
+        assert needle in message, needle
+    assert "coarsen" in message.lower() and "where the physics allows it" in message
+
+
+def test_mesh_gate_accepts_a_finer_mesh_within_the_limit(tmp_path):
+    assert gate(timed(tmp_path, 150_000)).ok
+
+
+def test_mesh_gate_accepts_a_mesh_at_the_run_time_ceiling(tmp_path):
+    assert gate(timed(tmp_path, 169_811)).ok
+    (tmp_path / "above").mkdir()
+    assert not gate(timed(tmp_path / "above", 169_812)).ok
+
+
+def test_a_mesh_above_both_limits_gets_the_run_time_message(tmp_path):
+    (message,) = gate(timed(tmp_path, 3_000_000)).errors
+    assert "169811" in message and "53 minutes" in message and "90 minutes" in message
+
+
+def test_when_the_cell_limit_sets_the_ceiling_the_message_says_nothing_of_time(tmp_path):
+    (message,) = gate(timed(tmp_path, 160_000, max_cells=150_000)).errors
+    assert "allows at most 150000" in message and "minutes" not in message
+
+
+def test_mesh_opening_message_states_the_cell_ceiling(tmp_path):
+    ctx = timed(tmp_path, 1000)
+    text = MeshStage().opening_message(ctx)
+    assert "cell ceiling of this run is 169811 cells" in text
+    assert "53 minutes" in text and "90 minutes" in text
+    assert "100000 cells" in text
+
+
+def test_the_opening_message_names_the_hard_limit_when_it_is_the_ceiling(tmp_path):
+    ctx = timed(tmp_path, 1000, max_cells=150_000)
+    text = MeshStage().opening_message(ctx)
+    assert "cell ceiling of this run is 150000 cells" in text
+    assert "hard limit" in text and "minutes" not in text.split("\n\nThe script runs")[0][-600:]
+
+
+def test_the_prompt_names_the_cell_ceiling_where_it_named_the_hard_limit():
+    text = load_prompt("mesh").text
+    (budget,) = [line for line in text.splitlines() if line.startswith("- Cell budget:")]
+    assert "cell ceiling" in budget and "run-time limit" in budget
+    assert "at or below the ceiling" in budget
+    assert "smaller time step" in budget
+    (failures,) = [
+        line for line in text.splitlines() if line.startswith("The check also fails the mesh")
+    ]
+    assert "more cells than the cell ceiling" in failures
+    assert "more cells than the hard limit" not in text

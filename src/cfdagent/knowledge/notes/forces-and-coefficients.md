@@ -48,8 +48,11 @@ are described in `openfoam-function-objects.md`.
 9. Reading the result: a steady run's value is the last row, after the residuals have fallen
    (the first rows are the start-up transient). An unsteady run oscillates: report the mean
    over a whole number of periods after the start-up transient, plus the amplitude and the
-   frequency of the oscillation, never one sample. Say whether the quantity is converged
-   (steady between the last write times) or not.
+   frequency of the oscillation, never one sample. Say whether the quantity is converged or
+   not. For a steady run, give its change between two write times at least 100 iterations apart
+   (time steps, for a steady plan marched in time) and say which two; if the history holds no
+   two times that far apart, say which times it holds and that steadiness cannot be judged from
+   them.
 10. Forces depend on wall resolution: the viscous part needs cells that resolve the boundary
     layer, the pressure part needs the pressure gradient resolved near the body. Judge the
     result against the mesh, and say when the mesh cannot resolve it.

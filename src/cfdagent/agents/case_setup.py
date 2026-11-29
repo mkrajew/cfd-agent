@@ -41,7 +41,7 @@ import re
 import shutil
 from pathlib import Path
 
-from cfdagent.agents.casespec import CaseSpec
+from cfdagent.agents.casespec import KNOWN_SOLVERS, CaseSpec
 from cfdagent.agents.gatehelp import last_bytes
 from cfdagent.agents.knowledge_tools import KnowledgeTools
 from cfdagent.agents.stage import Stage, StageContext
@@ -72,7 +72,6 @@ CONTROL_DICT_REL = "system/controlDict"
 TOOL_MADE_FILES = ("system/decomposeParDict",)
 # The solvers the executor runs (``tools.foam.SOLVERS``); host code must not import the tool
 # layer, so a unit test keeps the two in step.
-KNOWN_SOLVERS = ("icoFoam", "simpleFoam", "pimpleFoam")
 TRIAL_STEPS = 3
 GATE_TIMEOUT_S = 300.0  # the dictionary check has its own total limit of 300 s
 TRIAL_TIMEOUT_S = 600.0  # the op limits the solver to 300 s; the rest is set-up of the scratch copy

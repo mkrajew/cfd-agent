@@ -79,15 +79,18 @@ def test_the_prompt_names_the_series_helpers_and_their_keywords():
         assert hasattr(foam_results, name), name
 
 
-def test_the_prompt_skeleton_runs_on_a_case(tmp_path, monkeypatch):
+def _run_skeleton(tmp_path, monkeypatch, times, log_text=None):
+    """Run the code example of the prompt on a small box case with fields at ``times``; ``log_text``
+    replaces the converged ``simpleFoam`` log (time step 1). Returns the script's namespace."""
     section = _section()
     code = re.search(r"```python\n(.*?)```", section, re.DOTALL).group(1)
     root = write_box_case(tmp_path, shape=(8, 6, 1), size=(2.0, 1.0, 0.1))
     case = foam_results.load_case(root)
     patches = {n: p for n, p in case.patches.items() if p.type != "empty"}
     empty = {n: ("empty", None) for n, p in case.patches.items() if p.type == "empty"}
-    for time, scale in (("0.5", 0.9), ("1", 1.0)):
+    for number, time in enumerate(times):
         x = case.cell_centres
+        scale = 1.0 - 0.1 * (len(times) - 1 - number)  # every write differs from the others
         write_field(
             root,
             time,
@@ -103,7 +106,10 @@ def test_the_prompt_skeleton_runs_on_a_case(tmp_path, monkeypatch):
             {**{n: ("calculated", np.zeros(p.n_faces)) for n, p in patches.items()}, **empty},
             cls="surfaceScalarField",
         )
-    shutil.copy(LOGS / "simpleFoam_converged.log", root / "log.simpleFoam")
+    if log_text is None:
+        shutil.copy(LOGS / "simpleFoam_converged.log", root / "log.simpleFoam")
+    else:
+        (root / "log.simpleFoam").write_text(log_text, encoding="utf-8")
     monkeypatch.chdir(root.parent)
     namespace = {
         "FIELD": "U",
@@ -114,9 +120,45 @@ def test_the_prompt_skeleton_runs_on_a_case(tmp_path, monkeypatch):
         "OUTPUT_NAME": "profile",
     }
     exec(compile(code, "<prompt skeleton>", "exec"), namespace)  # noqa: S102
+    namespace["root"] = root
+    return namespace
+
+
+def test_the_prompt_skeleton_runs_on_a_case(tmp_path, monkeypatch):
+    namespace = _run_skeleton(tmp_path, monkeypatch, ("100", "200"))
+    root = namespace["root"]
     data = validate_quantities(json.loads((root.parent / "quantities.json").read_text()))
     assert len(data["profile"]["x"]) == 200
     assert data["profile"]["x"] == sorted(data["profile"]["x"])
     assert np.isfinite(namespace["change"]) and namespace["change"] > 0
     assert namespace["log"].converged_at == 47
     assert sum(namespace["flux"].values()) == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize(
+    ("times", "log_times", "pair"),
+    [
+        # a run ended by residualControl: the last two writes are one iteration apart
+        (("2000", "2900", "2901"), ("2900", "2901"), (2000, 2901)),
+        (("100", "200", "300"), ("299", "300"), (200, 300)),  # exactly 100 apart
+        (("2", "2.5", "3"), ("2.995", "3"), (2.5, 3)),  # marched in time: 100 steps of 0.005 s
+        (("2900", "2901"), ("2900", "2901"), None),
+        (("0", "500"), ("499", "500"), None),  # time 0 is the initial condition
+        (("100", "200"), ("200",), None),  # the log does not give the step
+    ],
+)
+def test_the_prompt_skeleton_compares_two_write_times_far_enough_apart(
+    tmp_path, monkeypatch, capsys, times, log_times, pair
+):
+    solve = "smoothSolver:  Solving for Ux, Initial residual = 1e-06, Final residual = 1e-08, "
+    log_text = "".join(f"Time = {time}\n\n{solve}No Iterations 1\n\n" for time in log_times)
+    log_text += "End\n"
+    namespace = _run_skeleton(tmp_path, monkeypatch, times, log_text)
+    printed = capsys.readouterr().out
+    if pair is None:
+        assert namespace["change"] is None
+        assert "steadiness cannot be judged from the write times" in printed
+    else:
+        assert (namespace["t_prev"], namespace["t_last"]) == pair
+        assert namespace["change"] > 0
+        assert f"change between t={pair[0]:g} and t={pair[1]:g}" in printed

@@ -22,6 +22,8 @@ from cfdagent.executor.protocol import OpResponse
 from cfdagent.llm.client import ChatResult, ToolCall, Usage, strict_schema
 from cfdagent.prompts import load_prompt
 from cfdagent.sandbox.client import OUTER_TIMEOUT_MARGIN_S
+from cfdagent.tools.convergence import steadiness
+from cfdagent.tools.foam import SolverLogSummary
 
 ATTEMPT = "attempts/solver_runner-1"
 CASE = f"{ATTEMPT}/case"
@@ -1406,3 +1408,47 @@ def test_the_prompt_says_where_the_periods_are_counted_and_names_the_new_signs()
     lowered = load_prompt("solver_runner").text.lower()
     assert "second half" in lowered and "20 times per period" in lowered
     assert "swirl" in lowered and "residualcontrol" in lowered
+
+
+# ------------------------------------------------------------------ texts shown to agents
+
+
+def test_routed_request_with_a_diagnosis_keeps_the_residuals(tmp_path):
+    """The gate part of a fix request is cut at ``GATE_TEXT_CHARS``: the real gate text of a
+    run with many fields above the limit must keep every residual and the list of those fields."""
+    fields = ("Ux", "Uy", "Uz", "k", "omega", "p")  # a 3D case with a two-equation model
+    log = SolverLogSummary(
+        completed=True,
+        diverged=False,
+        fatal_error=None,
+        end_time=2000.0,
+        converged_at=None,
+        initial_residuals=dict.fromkeys(fields, 0.00013),
+        final_residuals=dict.fromkeys(fields, 1e-9),
+        max_courant=None,
+    )
+    report = steadiness(log, {})
+    error = f"steady state not reached: {report.details}"
+    setup = steady_setup(tmp_path, convergence=not_converged(error))
+    scripted(
+        setup,
+        [
+            reply(None, run_call("r1")),
+            reply(None, tool_call("k1", "check_stage")),
+            diagnosis_reply("case_setup", "levelled off", "set endTime to 4000"),
+        ],
+    )
+    route = run_stage(setup.stage, setup.ctx).route
+    assert route is not None
+    for name in fields:
+        assert f"{name} 0.00013" in route.instruction, name
+    assert "(not below 0.0001: Ux, Uy, Uz, k, omega, p)" in route.instruction
+    assert "Do not loosen a residualControl tolerance" in route.instruction
+    assert "set endTime to 4000" in route.instruction
+
+
+def test_solver_opening_message_does_not_claim_one_core(tmp_path):
+    setup = Setup(tmp_path)
+    text = setup.stage.opening_message(setup.ctx)
+    assert "one core" not in text
+    assert "the estimate may assume several ranks" in text

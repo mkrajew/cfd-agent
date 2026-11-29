@@ -18,8 +18,11 @@ laminar 2D case; turbulence models add fields and wall functions that are not co
    compare the last initial residuals of each field in the solver log with the targets. A looser target stops earlier but
    leaves the solution still changing, and a target that is enough on a coarse mesh can be too
    loose on a fine one; choose it by invariance: tighten it by two orders of magnitude and
-   check that the quantities you report do not move (and no longer change between the last
-   write times).
+   check that the quantities you report do not move. To show that a quantity of a steady run
+   has stopped changing, compare two write times at least 100 iterations apart (time steps,
+   for a steady plan marched in time) and say which two; the last two time directories can be
+   a single iteration apart. If no two write times are that far apart, say which write times
+   there are and that steadiness cannot be judged from them.
 3. Under-relaxation goes in a top-level `relaxationFactors` dictionary of `fvSolution`,
    beside `solvers` and `SIMPLE`, never inside `SIMPLE`:
    `relaxationFactors { fields { p 0.3; } equations { U 0.7; } }`.

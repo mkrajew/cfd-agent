@@ -612,9 +612,12 @@ class AnalystStage(KnowledgeTools, Stage):
         if not _CONVERGENCE.search(text):
             return [
                 f"{ANALYSIS_NAME} does not mention convergence. State whether the final state is "
-                "converged (steady runs: whether residualControl was met, the Initial residuals "
-                "and the change of the profiles between the last two write times) and give the "
-                "numbers; if the run is not converged, say so"
+                "converged and give the numbers; if the run is not converged, say so. For a "
+                "steady run give whether residualControl was met, the Initial residuals and the "
+                "change of the profiles between two write times at least 100 iterations apart "
+                "(time steps, for a steady plan marched in time), and say which two; if no two "
+                "write times are that far apart, list the write times and say that steadiness "
+                "cannot be judged from them"
             ]
         return []
 
