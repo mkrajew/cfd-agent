@@ -14,7 +14,7 @@ approval of rule 4 in `CLAUDE.md` (announce first)**, and every change carries a
 | Daily shutdown | systemd timer on the VM, 23:00 `Europe/Warsaw`, then every 10 minutes while the VM stays up (`OnUnitActiveSec`; a VM started after 23:00 is not touched until the next 23:00) (parameters `shutdownTime`, `shutdownTimeZone`; applied only when the VM is created, see "Redeploying"); deferred while a run is active (see "Idle shutdown") |
 | Idle shutdown | systemd timer every 5 min; deallocates after 30 idle minutes (see below) |
 | Storage (`vmLocation`) | StorageV2, LRS, Hot, shared keys disabled, TLS 1.2, no public blob access, container `runs`, lifecycle: Cool after 30 days |
-| AI Services | account `cfdagent-ai-<hash>` (custom subdomain) with deployments `gpt-oss-120b` and `Llama-3.3-70B-Instruct` (GlobalStandard, pay per token) |
+| AI Services | account `cfdagent-ai-<hash>` (custom subdomain) with deployments `gpt-oss-120b`, `Llama-3.3-70B-Instruct` and `gpt-5.4` version `2026-03-05`, the M3 campaign model, ADR-0010 (all GlobalStandard, pay per token; capacity 50, 20 and 100) |
 | Roles | VM identity: Storage Blob Data Contributor (storage account today; scoped to the container `runs` in `roles.bicep`, effective after the owner-approved deploy and the deletion of the old account-scoped assignment), Cognitive Services OpenAI User (AI account), custom `cfdagent VM Deallocate` (read + deallocate, assigned on the VM only). Owner: Storage Blob Data Reader (storage), Cognitive Services OpenAI User (AI account) |
 | Budget | subscription budget `budget-cfdagent`, 100 USD per month, actual-cost alerts at 25/50/75/90 % |
 
@@ -172,6 +172,12 @@ From the owner's machine: `az vm get-instance-view` shows the VM running,
 | VNet, NSG, roles, budget, AI account | free | 0 |
 | Foundry `gpt-oss-120b` | 0.15 USD / 1M input tokens, 0.60 USD / 1M output tokens | per token |
 | Foundry `Llama-3.3-70B-Instruct` (global) | 0.71 USD / 1M input tokens, 0.71 USD / 1M output tokens | per token |
+| Foundry `gpt-5.4` (global) | 2.50 USD / 1M input tokens, 0.25 USD / 1M cached input tokens, 15.00 USD / 1M output tokens (long-context meters: 5.00 / 0.50 / 22.50) | per token |
+
+The `gpt-5.4` row was checked on 2026-11-29: product `Azure OpenAI GPT5`, meters `5.4 inp Gl`,
+`5.4 cd inp Gl`, `5.4 opt Gl` and the `5.4 longco ... Gl` meters. The API lists no `italynorth` row for
+them; each meter has one price in all the regions that list it. Recording this existing pay-per-token
+deployment in `main.bicep` adds no fixed cost and no hourly cost; only model calls are billed.
 
 Fixed cost while the environment exists: about 8.7 USD/month. To stop it completely, delete the resource
 group (still needs the owner's explicit approval; the public IP changes on the next deployment).
