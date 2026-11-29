@@ -89,6 +89,14 @@ param modelDeployments array = [
     sku: 'GlobalStandard'
     capacity: 20
   }
+  // M3 campaign model (ADR-0010): recorded from the live deployment, created outside this template.
+  {
+    name: 'gpt-5.4'
+    format: 'OpenAI'
+    version: '2026-03-05'
+    sku: 'GlobalStandard'
+    capacity: 100
+  }
 ]
 
 // Default true: Entra access was verified for the deployed models (ADR-0002 spike and a check from the
