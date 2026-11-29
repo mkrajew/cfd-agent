@@ -1,5 +1,6 @@
 """Unit tests for the gated stage loop and the transcript, with a scripted model and a toy stage."""
 
+import copy
 import json
 import os
 import time
@@ -708,6 +709,7 @@ def test_attempt_directories_are_fresh(tmp_path):
 
 def test_old_tool_outputs_are_elided_when_the_conversation_grows(tmp_path, monkeypatch):
     monkeypatch.setattr(loop, "CONTEXT_CHAR_LIMIT", 10_000)
+    monkeypatch.setattr(loop, "CONTEXT_LOW_WATER_CHARS", 6_000)
     steps = [reply(None, tc("big", f"b{i}")) for i in range(8)] + [reply(None, check())]
     ctx, backend = make_ctx(tmp_path, steps)
     assert run_stage(ToyStage([GateResult(True, [])]), ctx).ok
@@ -725,6 +727,87 @@ def test_a_small_conversation_is_never_elided(tmp_path):
     ctx, backend = make_ctx(tmp_path, steps)
     run_stage(ToyStage([GateResult(True, [])]), ctx)
     assert all(m["content"].startswith("B" * 3000) for m in tool_messages(4, backend))
+
+
+def tool_history(outputs: int, size: int, head: int = 1_000) -> list[dict]:
+    """A system message, a user message and ``outputs`` tool calls, each with its result."""
+    messages = [
+        {"role": "system", "content": "s" * head},
+        {"role": "user", "content": "u" * head},
+    ]
+    for i in range(outputs):
+        call = {"id": f"c{i}", "function": {"name": "big", "arguments": "{}"}}
+        messages.append({"role": "assistant", "content": None, "tool_calls": [call]})
+        messages.append({"role": "tool", "tool_call_id": f"c{i}", "content": "t" * size})
+    return messages
+
+
+def history_size(messages: list[dict]) -> int:
+    return sum(loop.message_chars(m) for m in messages)
+
+
+def elided_flags(messages: list[dict]) -> list[bool]:
+    return [m["content"] == loop.ELIDED for m in messages if m["role"] == "tool"]
+
+
+def test_no_trimming_at_or_below_the_limit():
+    assert loop.CONTEXT_LOW_WATER_CHARS == 120_000
+    messages = tool_history(20, 9_000)
+    messages[1]["content"] += "u" * (loop.CONTEXT_CHAR_LIMIT - history_size(messages))
+    assert history_size(messages) == loop.CONTEXT_CHAR_LIMIT
+    before = copy.deepcopy(messages)
+    loop._elide_old_outputs(messages)
+    assert messages == before
+
+
+def test_trimming_goes_down_to_the_low_water_mark_in_one_batch():
+    messages = tool_history(30, 7_000)
+    assert history_size(messages) > loop.CONTEXT_CHAR_LIMIT
+    ids = [m.get("tool_call_id") for m in messages]
+    before = copy.deepcopy(messages)
+
+    loop._elide_old_outputs(messages)
+
+    assert history_size(messages) <= loop.CONTEXT_LOW_WATER_CHARS
+    flags = elided_flags(messages)
+    removed = sum(flags)
+    assert flags == [True] * removed + [False] * (30 - removed)  # the oldest go first
+    # No more than needed: without the last removal the size was still above the mark.
+    assert history_size(messages) + 7_000 - len(loop.ELIDED) > loop.CONTEXT_LOW_WATER_CHARS
+    assert [m.get("tool_call_id") for m in messages] == ids
+    assert [m for m in messages if m["role"] != "tool"] == [
+        m for m in before if m["role"] != "tool"
+    ]
+    assert messages[-loop.KEEP_LAST_MESSAGES :] == before[-loop.KEEP_LAST_MESSAGES :]
+
+
+def test_next_call_leaves_older_messages_unchanged():
+    messages = tool_history(30, 7_000)
+    loop._elide_old_outputs(messages)
+    after_batch = copy.deepcopy(messages)
+    messages.append({"role": "assistant", "content": "a" * 4_000})
+    messages.append({"role": "user", "content": "n" * 4_000})
+
+    loop._elide_old_outputs(messages)
+
+    assert messages[: len(after_batch)] == after_batch  # the cached prefix survives
+
+
+def test_trimming_that_cannot_reach_low_water_stops():
+    messages = tool_history(10, 8_000, head=100)
+    messages[1]["content"] = "u" * 80_000
+    messages.insert(2, {"role": "assistant", "content": "a" * 70_000})
+    assert history_size(messages) > loop.CONTEXT_CHAR_LIMIT
+    before = copy.deepcopy(messages)
+
+    loop._elide_old_outputs(messages)
+
+    assert history_size(messages) > loop.CONTEXT_LOW_WATER_CHARS
+    kept = loop.KEEP_LAST_MESSAGES // 2  # tool results among the newest messages
+    assert elided_flags(messages) == [True] * (10 - kept) + [False] * kept
+    assert [m for m in messages if m["role"] != "tool"] == [
+        m for m in before if m["role"] != "tool"
+    ]
 
 
 # ------------------------------------------------------------------ transcript

@@ -84,6 +84,9 @@ from cfdagent.record import MAX_SERVED_MODEL_CHARS, AttemptRecord, StageRecord, 
 from cfdagent.rundir import DEFAULT_WRITE_BYTES, MAX_DEPTH, UnsafePath
 
 CONTEXT_CHAR_LIMIT = 200_000  # estimated size of the messages above which old tool output goes
+# Trimming then goes down to this in one batch. Rewriting an old message ends the prefix the
+# model service has cached (cached input is much cheaper), so history is rewritten rarely.
+CONTEXT_LOW_WATER_CHARS = 120_000
 KEEP_LAST_MESSAGES = 6  # never elided
 ELIDED = "[output elided to save context]"
 CHECK_ERROR_BYTES = 4096  # gate errors returned to the model
@@ -212,9 +215,10 @@ def message_chars(message: dict) -> int:
 
 
 def _elide_old_outputs(messages: list[dict]) -> None:
-    """Replace the content of the oldest tool results, in place, until the estimated size of the
-    conversation is under ``CONTEXT_CHAR_LIMIT``. The newest ``KEEP_LAST_MESSAGES`` messages and
-    everything that is not a tool result are kept."""
+    """When the estimated size of the conversation is above ``CONTEXT_CHAR_LIMIT``, replace the
+    content of the oldest tool results, in place, until it is at most ``CONTEXT_LOW_WATER_CHARS``
+    or nothing is left to replace. The newest ``KEEP_LAST_MESSAGES`` messages and everything that
+    is not a tool result are kept."""
     total = sum(message_chars(m) for m in messages)
     if total <= CONTEXT_CHAR_LIMIT:
         return
@@ -227,7 +231,7 @@ def _elide_old_outputs(messages: list[dict]) -> None:
         ):
             total -= len(content) - len(ELIDED)
             message["content"] = ELIDED
-            if total <= CONTEXT_CHAR_LIMIT:
+            if total <= CONTEXT_LOW_WATER_CHARS:
                 return
 
 
