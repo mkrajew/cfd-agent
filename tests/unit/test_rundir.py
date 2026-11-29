@@ -426,3 +426,39 @@ def test_messages_do_not_carry_host_paths(run, tmp_path):
     with pytest.raises(RunDirError) as directory:
         run.read_text("d")
     assert host not in str(directory.value)
+
+
+# ------------------------------------------------------------------ read_head
+
+
+def test_read_head_cuts_a_large_file(run):
+    run.write_text("a/big.dat", "0123456789" * 100)
+    assert run.read_head("a/big.dat", 25) == "0123456789012345678901234"
+    with pytest.raises(FileTooLarge):
+        run.read_text("a/big.dat", 25)  # the same file is refused whole, not cut
+    run.write_text("a/small.dat", "abc")
+    assert run.read_head("a/small.dat", 25) == "abc"
+
+
+def test_read_head_refuses_what_read_text_refuses(run):
+    (run.root / "d").mkdir()
+    with pytest.raises(RunDirError):
+        run.read_head("d", 10)
+    with pytest.raises(FileNotFoundError):
+        run.read_head("nope.txt", 10)
+    with pytest.raises(UnsafePath):
+        run.read_head("../outside", 10)
+
+
+def test_read_head_refuses_a_symlink(run, tmp_path):
+    (tmp_path / "secret.txt").write_text("secret", encoding="utf-8")
+    _symlink(run.root / "file.txt", tmp_path / "secret.txt")
+    with pytest.raises(UnsafePath):
+        run.read_head("file.txt", 10)
+
+
+@needs_fifo
+def test_read_head_refuses_a_fifo_without_blocking(run):
+    os.mkfifo(run.root / "pipe")
+    with pytest.raises(RunDirError):
+        run.read_head("pipe", 10)
