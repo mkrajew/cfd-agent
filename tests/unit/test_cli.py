@@ -337,6 +337,36 @@ def test_an_invalid_or_too_large_max_cost_is_a_usage_error(
     assert fake_run_task.calls == []
 
 
+def test_wall_clock_flag_sets_the_limit_and_survives_detach(
+    runner, root, fake_run_task, popen, task_file
+):
+    assert invoke(runner, "run", str(task_file)).exit_code == 0
+    assert fake_run_task.calls[0]["config"].limits.wall_clock_s == 7200  # the default stays
+    result = invoke(runner, "run", str(task_file), "--wall-clock-min", "240")
+    assert result.exit_code == 0, result.output
+    assert fake_run_task.calls[1]["config"].limits.wall_clock_s == 14400
+    for edge, seconds in (("1", 60), ("360", 21600)):
+        assert invoke(runner, "run", str(task_file), "--wall-clock-min", edge).exit_code == 0
+        assert fake_run_task.calls[-1]["config"].limits.wall_clock_s == seconds
+    assert popen.instances == []
+
+    plain = invoke(runner, "run", str(task_file), "--detach", "--run-id", "20261112-143005-plain")
+    assert plain.exit_code == 0, plain.output
+    assert "--wall-clock-min" not in popen.instances[0].args
+    detached = invoke(runner, "run", str(task_file), "--wall-clock-min", "240", "--detach")
+    assert detached.exit_code == 0, detached.output
+    argv = popen.instances[1].args
+    assert argv[argv.index("--wall-clock-min") + 1] == "240"
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "361", "1.5", "lots"])
+def test_an_invalid_wall_clock_is_a_usage_error(runner, root, fake_run_task, task_file, value):
+    result = invoke(runner, "run", str(task_file), "--wall-clock-min", value)
+    assert result.exit_code == 2, result.output
+    assert "Traceback" not in result.output
+    assert fake_run_task.calls == []
+
+
 def test_an_invalid_effort_is_a_usage_error(runner, root, fake_run_task, task_file):
     result = invoke(runner, "run", str(task_file), "--reasoning-effort", "extreme")
     assert result.exit_code == 2

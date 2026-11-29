@@ -51,7 +51,8 @@ default run root is ``~/runs``; the command line (Task 21) wires ``CFDAGENT_RUNS
 executor (local mode is test-only); in docker mode it kills the named containers.
 
 Environment variables: ``CFDAGENT_STATE_DIR`` (marker directory), ``CFDAGENT_STORAGE_ACCOUNT_URL``
-(the Blob account URL the upload uses; without it the upload is skipped with a note) and the
+(the Blob account URL the upload uses; without it the upload is skipped with a note),
+``CFDAGENT_COMMIT`` (the commit the host was set up from, recorded as ``source_commit``) and the
 model variables read by ``RunConfig.llm_settings_from_env``.
 
 Disk watchdog. A small thread samples the size of the run directory every few seconds. Above
@@ -66,6 +67,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import re
 import signal
 import threading
 import time
@@ -115,6 +117,8 @@ from cfdagent.storage.blob import UploadReport, upload_run
 STATE_DIR_ENV = "CFDAGENT_STATE_DIR"
 DEFAULT_STATE_DIR = "/var/lib/cfdagent"
 STORAGE_URL_ENV = "CFDAGENT_STORAGE_ACCOUNT_URL"
+COMMIT_ENV = "CFDAGENT_COMMIT"
+_COMMIT_ID = re.compile(r"[0-9a-fA-F]{40}")
 ACTIVE_RUN_FILE = "active-run"
 STATUS_FILE = "status.json"
 LOG_FILE = "run.log"
@@ -305,6 +309,12 @@ def new_run_id(task_text: str, now: datetime | None = None) -> str:
     """
     moment = now if now is not None else datetime.now(UTC)
     return make_run_id(slugify(_slug_source(task_text)), moment)
+
+
+def _source_commit() -> str | None:
+    """``$CFDAGENT_COMMIT`` when it is a full commit id (40 hexadecimal characters), else None."""
+    value = os.environ.get(COMMIT_ENV, "")
+    return value if _COMMIT_ID.fullmatch(value) else None
 
 
 def _exception_text(exc: BaseException) -> str:
@@ -988,6 +998,9 @@ def run_task(
         prompt_versions={agent: load_prompt(agent).version for agent in config.models},
         image_id=config.sandbox.image,
         cfdagent_version=cfdagent.__version__,
+        source_commit=_source_commit(),
+        max_cost_usd=config.limits.max_cost_usd,
+        wall_clock_s=config.limits.wall_clock_s,
     )
 
     root = (run_root if run_root is not None else Path.home() / "runs") / run_id

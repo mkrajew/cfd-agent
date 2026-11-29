@@ -84,20 +84,22 @@ Calibration (a hand-written solution of a benchmark through the toolchain and th
 
 ```bash
 MSYS_NO_PATHCONV=1 docker run --rm -v "$PWD:/work" -w /work cfdagent:dev pytest -m calibration tests/calibration/test_cavity_re1000.py -s
-MSYS_NO_PATHCONV=1 docker run --rm -v "$PWD:/work" -w /work cfdagent:dev python scripts/run_calibration.py tests/fixtures/handwritten/cavity_re1000 --benchmark cavity-re1000   # prints the Scorer table; --keep DIR keeps the work directory; --gate also runs the Solver Runner convergence gate (fixture.json needs time_dependence and periodic_outputs)
+MSYS_NO_PATHCONV=1 docker run --rm -v "$PWD:/work" -w /work cfdagent:dev python scripts/run_calibration.py tests/fixtures/handwritten/cavity_re1000 --benchmark cavity-re1000   # prints the Scorer table; --keep DIR keeps the work directory; --gate also runs the Solver Runner convergence gate (fixture.json needs time_dependence and periodic_outputs); --allow-generality for a benchmark of the generality set
 ```
 
 The command-line interface (`uv run cfdagent ...` on a development machine, plain `cfdagent` on the VM, where `/usr/local/bin/cfdagent` loads `/etc/cfdagent/env`). A live run calls the model and costs money, so rule 4 applies; it needs Docker, the sandbox image (`CFDAGENT_IMAGE`, default `cfdagent:runtime`) and `CFDAGENT_LLM_ENDPOINT`:
 
 ```bash
 cfdagent run --benchmark cavity-re100                   # from the repository root: benchmarks/ is read relative to the working directory
-cfdagent run task.md [--detach] [--no-upload] [--model <deployment>] [--reasoning-effort low|medium|high] [--repair-mode fresh|in_place] [--max-cost-usd <usd>]   # repair mode of a retry: fresh (default) or in_place (ADR-0005); cost cap default $1
+cfdagent run task.md [--detach] [--no-upload] [--model <deployment>] [--reasoning-effort low|medium|high] [--repair-mode fresh|in_place] [--max-cost-usd <usd>] [--wall-clock-min <1-360>]   # repair mode of a retry: fresh (default) or in_place (ADR-0005); cost cap default $1, wall clock default 120 min
 cfdagent status <run-id>                                # state, stage, cost
 cfdagent logs <run-id> --follow                         # stage events until the run has ended
 cfdagent list --limit 10                                # recent runs
 python scripts/verify_sandbox.py                        # seven sandbox checks on the machine that runs the executors (on the VM: /opt/cfdagent-host/bin/python); any FAIL blocks live runs
 python scripts/replay_scripted_run.py tests/fixtures/scripted/cavity_pipeline.json   # whole pipeline with a scripted model, real sandbox and upload: no LLM cost (VM time only)
 scripts/vm-host-setup.sh <commit> --llm-endpoint <url> --storage-account-url <url>   # on the VM, as root; see docs/runbooks/vm-host.md
+python scripts/run_campaign.py <plan.json> --log <file.jsonl>   # M3 campaign, from the repository root with the host environment loaded: costs money (rule 4); budget stop and repeat guard, one log per campaign; plan format and exit codes in its docstring
+python scripts/campaign_table.py --log <file.jsonl> --notes <notes.json> <run_record.json>...   # results table from run records; notes format in its docstring
 ```
 
 `cfdagent run` exits with 0 (completed), 1 (failed), 130 (interrupted) or 2 (usage error). Exact VM steps, observed numbers and the run-command form are in `docs/runbooks/vm-host.md` and `docs/runbooks/m1-first-run.md`.

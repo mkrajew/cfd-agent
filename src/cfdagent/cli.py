@@ -73,6 +73,8 @@ LAUNCHER_PREFIX = ".launch-"
 MAX_TASK_BYTES = 64 * 1024
 # Upper bound of --max-cost-usd: a guard against a typo, well inside the project envelope.
 MAX_COST_CAP_USD = 10.0
+# Upper bound of --wall-clock-min (six hours): the same kind of guard.
+MAX_WALL_CLOCK_MIN = 360
 KEEP_RUNS = 10
 HEARTBEAT_STALE_S = 300.0
 POLL_INTERVAL_S = 1.0
@@ -489,6 +491,7 @@ def _build_config(
     repair_mode: RepairMode | None = None,
     task_set: Literal["development", "generality"] = "development",
     max_cost_usd: float | None = None,
+    wall_clock_min: int | None = None,
 ) -> Any:
     from cfdagent.config import DEFAULT_DEPLOYMENT, HIGH_EFFORT_STRUCTURED_TOKENS, RunConfig
     from cfdagent.llm.cost import PRICING
@@ -529,6 +532,11 @@ def _build_config(
             )
         limits = config.limits.model_copy(update={"max_cost_usd": max_cost_usd})
         config = config.model_copy(update={"limits": limits})
+    if wall_clock_min is not None:
+        if not 1 <= wall_clock_min <= MAX_WALL_CLOCK_MIN:
+            _usage_error(f"--wall-clock-min must be from 1 to {MAX_WALL_CLOCK_MIN} minutes")
+        limits = config.limits.model_copy(update={"wall_clock_s": float(60 * wall_clock_min)})
+        config = config.model_copy(update={"limits": limits})
     return config
 
 
@@ -542,6 +550,7 @@ def _child_command(
     repair_mode: RepairMode | None = None,
     allow_generality: bool = False,
     max_cost_usd: float | None = None,
+    wall_clock_min: int | None = None,
 ) -> list[str]:
     argv = [sys.executable, "-m", "cfdagent", "run"]
     if task_file is not None:
@@ -558,6 +567,8 @@ def _child_command(
         argv.append("--allow-generality")
     if max_cost_usd is not None:
         argv += ["--max-cost-usd", repr(max_cost_usd)]
+    if wall_clock_min is not None:
+        argv += ["--wall-clock-min", str(wall_clock_min)]
     if no_upload:
         argv.append("--no-upload")
     argv += ["--run-id", run_id]
@@ -624,6 +635,13 @@ def run(
             "expensive model.",
         ),
     ] = None,
+    wall_clock_min: Annotated[
+        int | None,
+        typer.Option(
+            "--wall-clock-min",
+            help="Wall-clock limit of this run in minutes, 1 to 360 (default 120).",
+        ),
+    ] = None,
     allow_generality: Annotated[
         bool,
         typer.Option(
@@ -657,7 +675,9 @@ def run(
         task = _read_task_file(task_file)
     else:
         task, task_set = _benchmark_task(str(benchmark), allow_generality)
-    config = _build_config(model, reasoning_effort, benchmark, repair_mode, task_set, max_cost_usd)
+    config = _build_config(
+        model, reasoning_effort, benchmark, repair_mode, task_set, max_cost_usd, wall_clock_min
+    )
     root = runs_root()
 
     if detach:
@@ -680,6 +700,7 @@ def run(
             repair_mode,
             allow_generality,
             max_cost_usd,
+            wall_clock_min,
         )
         _detach(argv, root, new_id)
         typer.echo(new_id)

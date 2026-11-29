@@ -3,7 +3,10 @@
 Usage, inside the Docker image (from the repository root, bind-mounted at /work):
 
     python scripts/run_calibration.py tests/fixtures/handwritten/cavity_re1000 \\
-        --benchmark cavity-re1000 [--n-procs N] [--keep DIR] [--gate]
+        --benchmark cavity-re1000 [--n-procs N] [--keep DIR] [--gate] [--allow-generality]
+
+A benchmark of the generality set is known only with ``--allow-generality`` (design 9.1): without
+it the set is not even opened.
 
 The fixture directory holds ``geometry.py``, ``mesh.py``, ``case/`` (the OpenFOAM dictionaries),
 ``post.py`` and ``fixture.json`` (``{"expected_bbox": [xmin, ymin, zmin, xmax, ymax, zmax]}``,
@@ -221,19 +224,23 @@ def _gate_settings(fixture_dir: Path) -> tuple[str, bool, str]:
     return dependence, periodic, dimensionality
 
 
-def _check_inputs(fixture_dir: Path, benchmark_id: str, repo_root: Path):
+def _check_inputs(
+    fixture_dir: Path, benchmark_id: str, repo_root: Path, allow_generality: bool = False
+):
     """Validate the arguments; return ``(benchmark, expected_bbox)``."""
     from cfdagent.bench.registry import RegistryError, load_registry
 
     if not fixture_dir.is_dir():
         raise CalibrationUsageError(f"{fixture_dir} is not a directory")
     try:
-        registry = load_registry(repo_root / "benchmarks")
+        registry = load_registry(repo_root / "benchmarks", include_generality=allow_generality)
     except RegistryError as exc:
         raise CalibrationUsageError(f"cannot load the benchmarks: {exc}") from exc
     if benchmark_id not in registry:
+        # The ids of the generality set are never listed (design 9.1).
+        known = sorted(name for name, b in registry.items() if b.task_set == "development")
         raise CalibrationUsageError(
-            f"unknown benchmark {benchmark_id!r}; known: {', '.join(sorted(registry))}"
+            f"unknown benchmark {benchmark_id!r}; known: {', '.join(known)}"
         )
     bbox = _fixture_settings(fixture_dir)
     for name in ("geometry.py", "mesh.py", "post.py"):
@@ -340,6 +347,7 @@ def calibrate(
     workdir: Path | None = None,
     repo_root: Path = REPO_ROOT,
     gate: bool = False,
+    allow_generality: bool = False,
 ) -> CalibrationResult:
     """Run one hand-written solution and score it.
 
@@ -351,7 +359,7 @@ def calibrate(
     a result with ``failure`` set. Raises ``CalibrationUsageError`` for unusable inputs.
     """
     fixture_dir = Path(fixture_dir).resolve()  # scripts run with another working directory
-    benchmark, bbox = _check_inputs(fixture_dir, benchmark_id, Path(repo_root))
+    benchmark, bbox = _check_inputs(fixture_dir, benchmark_id, Path(repo_root), allow_generality)
     gate_settings = _gate_settings(fixture_dir) if gate else None
     temporary = None
     if workdir is None and keep_dir is None:
@@ -469,6 +477,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="also run the Solver Runner convergence gate (needs time_dependence and "
         "periodic_outputs in fixture.json)",
     )
+    parser.add_argument(
+        "--allow-generality",
+        action="store_true",
+        help="also know the generality set (its calibration before the frozen M3 runs)",
+    )
     args = parser.parse_args(argv)
     try:
         if not 1 <= args.n_procs <= 4:
@@ -479,6 +492,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             n_procs=args.n_procs,
             keep_dir=args.keep,
             gate=args.gate,
+            allow_generality=args.allow_generality,
         )
     except CalibrationUsageError as exc:
         print(f"usage error: {exc}", file=sys.stderr)
