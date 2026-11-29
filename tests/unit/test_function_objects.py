@@ -443,6 +443,33 @@ def test_the_old_name_coordinate_rotation_is_read_as_rotation(tmp_path, kind):
     assert "`origin`" in only(problems(tmp_path, entry(without_origin, kind)))
 
 
+@pytest.mark.parametrize("written", ["$a", "${a}", "$:a", "$a;", "${a};"])
+def test_the_entry_after_an_expansion_is_kept(written):
+    parsed = parse_dictionary(f"{written}\nname value;\nblock {{ {written}\n other 1; }}")
+    assert parsed["name"] == ["value"] and parsed["block"]["other"] == ["1"]
+    assert written.rstrip(";") in parsed and written.rstrip(";") in parsed["block"]
+
+
+def test_an_expansion_that_names_a_block_stays_its_key():
+    assert parse_dictionary("${name} { a 1; }")["${name}"] == {"a": ["1"]}
+
+
+@pytest.mark.parametrize("written", ["$common", "${common}"])
+def test_the_other_checks_see_the_entry_after_an_expansion(tmp_path, written):
+    root = _consistency_case(tmp_path, entry())
+    for name, key in (
+        ("system/controlDict", "application "),
+        ("system/controlDict", "endTime "),
+        ("system/controlDict", "writeInterval "),
+        ("system/fvSolution", "    pRefCell "),
+    ):
+        path = root / name
+        text = path.read_text(encoding="utf-8")
+        assert text.count(key) >= 1, key
+        path.write_text(text.replace(key, f"{written}\n{key}", 1), encoding="utf-8")
+    assert check_case_consistency(root, "icoFoam").errors == []
+
+
 def test_without_any_axes_the_directions_of_the_cofr_form_are_reported_too(tmp_path):
     body = f"{PATCHES} {DENSITY} {REF} liftDir (0 0 0);"
     found = problems(tmp_path, coeffs(body))

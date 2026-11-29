@@ -271,6 +271,15 @@ VALID = [
         functions(obj(FORCES, libs="")),
         top=f"shared {{ {LIBS} }}\n$shared",
     ),
+    # the entry that follows an expansion without ``;`` is read
+    *[
+        Row(
+            f"entry after an expansion {written}",
+            functions(f"a {{ type forces; {LIBS} {written}\n{PATCHES} rhoInf 2; {COFR} {WRITE} }}"),
+            top="common { rho rhoInf; }",
+        )
+        for written in ("$common", "${common}", "$:common")
+    ],
     # the old name of ``rotation``
     one("forces coordinateRotation", e_pair(OLD_ROTATION), WANT_F_ROT),
     one("coeffs coordinateRotation", e_pair_c(OLD_ROTATION), WANT_C),

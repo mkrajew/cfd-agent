@@ -38,10 +38,10 @@ are described in `openfoam-function-objects.md`.
    Without `CofR`, v2512 reads `origin` plus `rotation`, or one pair of `(e1, e2)`, `(e2, e3)`,
    `(e3, e1)` or `(axis, direction)`, and does not read `liftDir` and `dragDir`: drag is then
    along `e1` and lift along `e3` (checked). `axis` is `e3` and `direction` is `e1`; from
-   `(e1, e2)` or `(e2, e3)` the third axis follows the right-hand rule, so check its sign. With
-   neither `CofR` nor `origin`, the run stops with "Entry 'origin' not found". A
-   `coordinateSystem` sub-dictionary wins over `CofR`, `liftDir` and `dragDir`. Prefer the
-   `CofR` form.
+   `(e1, e2)` or `(e2, e3)` the third axis follows the right-hand rule, so check its sign.
+   Without `CofR`, `origin` and a `coordinateSystem` sub-dictionary, the run stops with
+   "Entry 'origin' not found". A `coordinateSystem` sub-dictionary wins over `CofR`, `liftDir`
+   and `dragDir`. Prefer the `CofR` form.
 5. The coefficient is `Cd = Fd / (0.5 * rhoInf * magUInf^2 * Aref)` (checked: `Cd` in
    `coefficient.dat` equals `total_x` of `force.dat` divided by that denominator), and moment
    coefficients divide by `0.5 * rhoInf * magUInf^2 * Aref * lRef` (checked the same way).
@@ -54,7 +54,8 @@ are described in `openfoam-function-objects.md`.
    area with the whole force, never one of each (see `axisymmetric-wedge.md`).
 8. `force.dat` has columns `total_x total_y total_z`, `pressure_x ...`, `viscous_x ...`
    (header in the file); `moment.dat` the same for moments about `CofR` (about the `origin` in
-   the other forms). With `CofR` alone the components are in the global axes; in the `origin`
+   the other forms; (0 0 0) if a `coordinateSystem` gives none, whatever `CofR` says). With
+   `CofR` alone the components are in the global axes; in the `origin`
    and `coordinateSystem` forms they are in the local axes, `total_x` along `e1` (checked for
    `force.dat`). `coefficient.dat` has
    `Cd Cd(f) Cd(r) Cl Cl(f) Cl(r) CmPitch CmRoll CmYaw Cs Cs(f) Cs(r)` (f and r: front and
@@ -90,8 +91,8 @@ forcesBody
 
 ## Common mistakes
 
-- Missing `rhoInf`, or neither `CofR` nor `origin` with axes (the run stops), or `rhoInf 1` for a
-  fluid whose density is not 1 while the task asks for newtons.
+- Missing `rhoInf`, or no `CofR`, `origin` with axes or `coordinateSystem` (the run stops), or
+  `rhoInf 1` for a fluid whose density is not 1 while the task asks for newtons.
 - No `libs (forces);` (warning only, no force output).
 - `patches` naming the whole domain boundary, or a wrong name (warning only; zeros or a
   force without that patch).

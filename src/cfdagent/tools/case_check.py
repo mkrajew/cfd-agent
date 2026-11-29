@@ -116,14 +116,6 @@ def _merge_into(first: Dictionary, second: Dictionary) -> None:
             first[key] = value
 
 
-def _keep_expansions(out: Dictionary, tokens: list[str]) -> None:
-    """Record the ``$name`` words of a statement that ends without ``;``: OpenFOAM expands them
-    there too, so the dictionary holds more than is written."""
-    for token in tokens:
-        if token.startswith("$"):
-            out.setdefault(token, [])
-
-
 def _parse_block(tokens: list[str], i: int, depth: int, top: bool) -> tuple[Dictionary, int]:
     if depth > MAX_NESTING:
         raise _ParseError("nested too deeply")
@@ -134,11 +126,9 @@ def _parse_block(tokens: list[str], i: int, depth: int, top: bool) -> tuple[Dict
         if token == "}":
             if top:
                 raise _ParseError("a closing brace without an opening one")
-            _keep_expansions(out, statement)
             return out, i + 1
         if token == "{":
             key = statement[-1] if statement else ""
-            _keep_expansions(out, statement[:-1])
             block, i = _parse_block(tokens, i + 1, depth + 1, top=False)
             if key.startswith("#") or key == ")" or key.isdigit():
                 # ``nu #eval{...}``, ``div(phi,k) {...}``, the list ``1{name}``: not a plain
@@ -166,11 +156,16 @@ def _parse_block(tokens: list[str], i: int, depth: int, top: bool) -> tuple[Dict
                 if token == "#includeFunc":
                     i = _skip_lists(tokens, i)  # its arguments: ``probes(p)``
                 continue
+        if token.startswith("$") and not statement and tokens[i + 1 : i + 2] != ["{"]:
+            # ``$name`` alone is a whole statement (a ``;`` may follow): kept as a key, so the
+            # next entry is not taken for its value
+            out.setdefault(token, [])
+            i += 1
+            continue
         statement.append(token)
         i += 1
     if not top:
         raise _ParseError("a block that is never closed")
-    _keep_expansions(out, statement)
     return out, i
 
 
