@@ -61,8 +61,9 @@ above were read from the rendered page. The paper's PINN results (2.604 to 2.632
   Table 1 is a multiple of 0.15, close to one grid step in x (15 H / 199 = 0.151 h). The resolution
   of their 4.95 is therefore about +-0.15 (3 %). This is an observation about the table, not a
   statement of the authors. They report grid differences up to 2.3 % for Re from 100 to 800.
-- **Wei et al. do not state** the Reynolds number definition or the unit of x1 for this case (no
-  definition found in the text). Derived here: the domain is 20 x 1, the inlet profile
+- **Wei et al.** print these values in the column headed "200" of their Table 5, and the text calls
+  it `Re = 200`. They **do not state** the Reynolds number definition or the unit of x1 for this case
+  (no definition found in the text). Derived here: the domain is 20 x 1, the inlet profile
   `u = 24y(0.5 - y)` on the upper half has mean 1 and maximum 1.5, and the equations are
   non-dimensional with `1/Re`. The natural reading is `Re = U_mean*H/nu` with `H = 1`, and x1 in
   units of `H = 2h`. Two consistency checks support it:
@@ -136,11 +137,17 @@ nothing changes.
 
 ## Hand-written calibration (compared with the reference above; no LLM)
 
-`handwritten/` (three structured blocks, 31,200 cells, `simpleFoam`, parabola imposed with
+`handwritten/` (five structured blocks, 31,200 cells, `simpleFoam`, parabola imposed with
 `exprFixedValue`), run with `scripts/run_calibration.py ... --allow-generality --gate` in the image
 `cfdagent:dev` built from commit 4e05494: **x_r/h = 4.984**, error 2.5 % against the threshold of
-8 %, convergence gate passed (`residualControl` after 962 iterations). The threshold was set before
-this result existed.
+8 %, convergence gate passed (`residualControl` after 962 iterations).
+
+Independence: the reference and threshold were set without sight of this result. The reviewer who
+set them opened nothing under `handwritten/` before delivering them, and they have not changed
+since. The two pieces of work ran in parallel, so no claim is made about which existed first. The
+author of the solution had collected the sources and seen published values before writing it. The
+only changes made before the first completed run repaired errors of the mesh script, and no setting
+was changed afterwards to move the result.
 
 Checks on copies of the case: half the resolution (7,800 cells) gives 4.985, double (124,800 cells)
 4.983, and a residual limit tighter by three orders of magnitude 4.984. The computed value, with

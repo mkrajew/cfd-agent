@@ -1,12 +1,12 @@
-"""Hand-written mesh script: structured quads in three blocks, one cell in z.
+"""Hand-written mesh script: structured quads in five blocks, one cell in z.
 
 Reads ``geometry.step`` and ``boundary_manifest.json`` from the current working directory and
 writes ``mesh.msh`` (MSH 2.2 ASCII). The geometry comes from the STEP file: its base face is cut
-by the two lines that continue the step edge (x = 0 up to the top wall, y = 0 down to the outlet)
-into three rectangles, each meshed transfinitely, then extruded by one layer.
+by the two lines that continue the step edges (x = 0 up to the top wall, y = 0 to the outlet) and
+by a line at x = 12 H, into five rectangles, each meshed transfinitely, then extruded by one layer.
 
 Resolution (times ``REFINE``): uniform cell height H / 40; cells H / 20 long from the step to
-x = 12 H, stretched to about H / 4 at the outlet; the inlet channel is refined towards the step.
+x = 12 H, stretched to about 0.3 H at the outlet; the inlet channel is refined towards the step.
 """
 
 import gmsh

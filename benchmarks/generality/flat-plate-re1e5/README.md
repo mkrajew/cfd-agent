@@ -113,8 +113,13 @@ verified.
 `handwritten/` (upper half only; domain x from -0.5 to 1.5 m, y up to 0.5 m with an open top;
 16,800 cells, `simpleFoam`), run with `scripts/run_calibration.py ... --allow-generality --gate` in
 the image `cfdagent:dev` built from commit 4e05494: **C_f = 0.003004**, error 1.15 % against the
-threshold of 5 %, convergence gate passed (`residualControl` after 464 iterations). The threshold
-was set before this result existed.
+threshold of 5 %, convergence gate passed (`residualControl` after 464 iterations).
+
+Independence: the reference and threshold were set without sight of this result. The reviewer who
+set them opened nothing under `handwritten/` before delivering them, and they have not changed
+since. The two pieces of work ran in parallel, so no claim is made about which existed first. The
+reference is the analytic value, which the author of the solution knew; the first completed run is
+the committed set-up.
 
 Checks on copies of the case: 4,200 and 67,200 cells give 0.0030044 and 0.0030036; a residual limit
 tighter by three orders of magnitude does not change the value; with 1.5 m ahead of the plate, the

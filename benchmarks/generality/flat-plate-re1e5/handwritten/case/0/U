@@ -27,7 +27,7 @@ boundaryField
         value           uniform (1.5 0 0);
     }
 
-    // Open upper boundary: the displaced fluid leaves through it, so there is no blockage.
+    // Open upper boundary: the displaced fluid can leave through it, so there is little blockage.
     top
     {
         type            inletOutlet;
