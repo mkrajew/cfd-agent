@@ -1,0 +1,25 @@
+id = "step-re100"
+family = "backward-facing-step"
+task_file = "task.md"
+citation = "Reattachment length x_r/h of the primary recirculation zone in steady laminar 2D flow over a backward-facing step with expansion ratio 2, at U_mean*h/nu = 100 (h = step height = inlet channel height), which is Re = U_mean*H/nu = 200 with the downstream height H = 2h, equal to the Reynolds number on the hydraulic diameter 2h of the inlet channel. Read in full text: Katsoudas, S. C., Chrimatopoulos, G. T., Xenos, M. A. and Tzirtzilakis, E. E. (2025), arXiv:2507.16509v1 (preprint), Table 1: x_r/h = 4.95 (inlet section of 1.35 h; values on a grid step of about 0.15 h). Quoted second-hand from Table 5 of Wei, C. et al. (2026), arXiv:2603.24114v1 (preprint), the originals not read, printed in units of H and doubled here: Erturk, E. (2008), Comput. Fluids 37, 633-655 (2.491, i.e. 4.982 h); Barton, I. (1995), Int. J. Numer. Methods Fluids 21, 653-665 (2.565, i.e. 5.130 h); Chiu, P. H. (2018), Comput. Fluids 162, 39-54 (2.608, i.e. 5.216 h); Barber, R. and Fonty, A. (2001), WIT Trans. Model. Simul. 30 (2.635, i.e. 5.270 h). Wei et al. do not state their Reynolds number definition or length unit for this case; both were derived from their geometry and inlet profile and checked for consistency with other sources (see README.md). The inlet treatment of the four quoted computations is not verified."
+
+# Reference x_r/h = 5.11: midpoint of the five published values (4.95 to 5.27); their mean is also
+# 5.11. Only one of the five was read in its own paper; make_reference.py --check re-derives the
+# number from the table in that script.
+# Threshold 0.08 (accepted: about 4.70 to 5.52) is the sum of
+#   about 3 %: half-spread of the published values;
+#   about 3 %: inlet channel against a profile imposed at the step plane. The task has an inlet
+#              channel of 5 h; for the five values this treatment is known only for one (1.35 h).
+#              Chiang and Sheu (1999), Phys. Fluids 11, 862, report a 3 % difference (3D, expansion
+#              ratio 1.9423) and say that Barton (1997), not read, found the same in 2D;
+#   about 2 %: discretisation and reading of the zero crossing on a reasonable mesh (judgement;
+#              Katsoudas et al. report grid differences up to 2.3 %).
+# It rejects a wrong Reynolds length (about 3.0 at half the Reynolds number), a length divided by
+# the downstream height (about 2.6) and a length measured from the inlet (about 10).
+
+[[criteria]]
+quantity = "recirculation_length_over_h"
+kind = "scalar"
+metric = "rel_error"
+threshold = 0.08
+reference_value = 5.11

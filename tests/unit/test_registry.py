@@ -90,6 +90,48 @@ def test_every_task_mentions_every_quantity_identifier(registry):
             )
 
 
+# ------------------------------------------------------- the generality set's data (design 9.1)
+
+GENERALITY_TASKS = 2  # the owner's tasks of M3; their ids are not repeated outside their folder
+
+
+def load_reference_script(path: Path):
+    name = "reference_" + path.parent.name.replace("-", "_")
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_generality_references_load_and_check():
+    registry = load_registry(BENCHMARKS, include_generality=True)
+    generality = [b for b in registry.values() if b.task_set == "generality"]
+    assert len(generality) == GENERALITY_TASKS
+    for benchmark in generality:
+        assert benchmark.criteria, f"{benchmark.id}: no acceptance criteria"
+        for criterion in benchmark.criteria:
+            if criterion.kind == "profile":
+                x, v = read_reference(benchmark.root / criterion.reference_file)
+                assert all(math.isfinite(a) for a in x + v)
+                assert all(b > a for a, b in zip(x, x[1:], strict=False))
+        script = benchmark.root / "make_reference.py"
+        assert script.is_file(), f"{benchmark.id}: no make_reference.py"
+        assert load_reference_script(script).main(["--check"]) == 0, benchmark.id
+        assert (benchmark.root / "README.md").is_file(), f"{benchmark.id}: no README.md"
+
+
+def test_every_generality_task_mentions_every_quantity_identifier():
+    # as for the development tasks: the Scorer reads exactly these names
+    registry = load_registry(BENCHMARKS, include_generality=True)
+    for benchmark in (b for b in registry.values() if b.task_set == "generality"):
+        task = (benchmark.root / benchmark.task_file).read_text(encoding="utf-8")
+        backticked = set(re.findall(r"`([A-Za-z0-9_]+)`", task))
+        for criterion in benchmark.criteria:
+            assert criterion.quantity in backticked, (
+                f"{benchmark.id}: task.md does not name `{criterion.quantity}` in backticks"
+            )
+
+
 # ------------------------------------------------------------------- task sets (design 9.1)
 
 _TOML = (

@@ -47,6 +47,13 @@ benchmarks/generality/<id>/
   benchmark.toml    id, family, task_file, citation, [[criteria]]
   task.md           the owner's text, verbatim
   reference/*.csv   reference profiles, or make_reference.py with a --check mode
+  handwritten/      hand-written, LLM-free solution, run with
+                    scripts/run_calibration.py ... --allow-generality --gate
 ```
 
-The set is empty until plan Task 7.
+The set, in run order:
+
+| order | id | family |
+|---|---|---|
+| 1 | `step-re100` | backward-facing step |
+| 2 | `flat-plate-re1e5` | flat-plate boundary layer |
