@@ -4,7 +4,7 @@ Task 9 of `docs/superpowers/plans/2026-11-26-m3-fixes-and-gpt-5-4-campaign.md`; 
 
 ## 2026-12-01 decision: two generality tasks and the provenance of their texts (D6)
 
-The owner chose two tasks, a laminar backward-facing step and then a laminar flat plate. At the owner's request the main session first drafted both; after reading the drafts, the owner wrote their own versions, which are close to them but drop the drafts' explicit definitions of Re and of the recirculation length and the plate's velocity profile. Claude translated the owner's texts from Polish, and the translations were used verbatim as the task texts, apart from the one line added by the next decision.
+The owner chose two tasks, a laminar backward-facing step and then a laminar flat plate, the two families the plan recommended (a plane channel is the closest relative of the pipe benchmark, and the heated cavity is outside the solvers' limits). **Departure from plan Task 9 Step 1 and design 9.1, at the owner's request:** the main session first drafted both task texts; after reading the drafts, the owner wrote their own versions, which are close to them but drop the drafts' explicit definitions of Re and of the recirculation length and the plate's velocity profile. The tasks were therefore not written independently of Claude, and this must be stated beside the generality results (Task 11). This session has not seen the drafts, so it does not know which geometry or numerical values came from them. Claude translated the owner's texts from Polish, and the translations were used verbatim as the task texts, apart from the one line added by the next decision.
 
 ## 2026-12-01 decision: one owner-approved output-name line in each task
 
@@ -12,7 +12,7 @@ The owner's texts named no result identifier, and the Scorer matches names exact
 
 ## 2026-12-01 decision: owner approval of references, thresholds and order (D7)
 
-The owner approved the thresholds and the order, in the words "Yes, I approve" (relayed by the coordinating session as the owner's exact words, answering a question asked in Polish). Nothing in this table changes after the first generality run.
+The coordinating session relayed the owner's answer as the owner's exact words, "Yes, I approve", to its question asked in Polish, which in translation reads: "Do you approve the thresholds and the order of the tasks: yes, or do you have questions?" The same relay states that what was approved is the order and, for each task, the reference and the threshold, as in the table. The quoted question itself names only thresholds and order; this session did not see that conversation. The alternative offered was to ask questions. Nothing in this table changes after the first generality run.
 
 | order | id | scored quantity | reference | max relative error | closest stock tutorial (OpenFOAM v2512) |
 |---|---|---|---|---|---|
@@ -31,19 +31,15 @@ The step reference is weak to moderate: only one of its five published values wa
 
 ## 2026-12-01 obstacle: an unprovable independence claim, corrected
 
-The session wrote in both task READMEs and in the D7 request to the coordinating session that the thresholds were set before any hand-written result existed; the two pieces of work ran in parallel, so this cannot be shown, and `cfd-reviewer` flagged it as blocking. What holds: the reviewer who set references and thresholds opened nothing under `handwritten/` before delivering them, and they have not changed since; the author of the hand-written solutions had collected the sources and seen published values first (for the plate, knew the analytic value), and before the first completed step run only mesh-script errors were fixed. Commit 4817bea corrected the READMEs, and a correction was sent to the coordinating session before the D7 approval was relayed back; this session does not know whether the owner read it before approving.
+The session wrote in both task READMEs and in the D7 request to the coordinating session that the thresholds were set before any hand-written result existed; the two pieces of work ran in parallel, so this cannot be shown, and `cfd-reviewer` flagged it as blocking. What holds: the reviewer who set references and thresholds opened nothing under `handwritten/` before delivering them, and they have not changed since; the author of the hand-written solutions had collected the sources and seen published values first (for the plate, knew the analytic value), and before the first completed step run only mesh-script errors were fixed. Commit 4817bea corrected the READMEs, and a correction was sent to the coordinating session before the D7 approval was relayed back; this session does not know whether the owner read it before approving. Open until the first generality run: the owner's confirmation that the approval covers both references and stands with the correction known.
 
 ## 2026-12-01 obstacle: first grid study invalid, then redone
 
 The mesh script runs with a cleaned environment, so the refinement environment variable never reached it and every run used the same mesh. The unchanged cell count showed this, and the study was redone on copies with the refinement set as a constant.
 
-## 2026-12-01 obstacle: main-session address archived
-
-The session id given in the task as the "main session" was archived, so messages went to the session that had started this one.
-
 ## 2026-12-01 observation: reviews and deferred minor findings
 
-`cfd-reviewer` (Sonnet, xhigh) prepared the references and criteria; its first verdict was "changes" (missing output names), its re-review of commit 6430a0b was "changes" (the independence claim), and on 4817bea it returned "approve". `code-reviewer` (Sonnet, xhigh) returned "approve" with no blocking findings. Deferred minors: `make_reference.py --check` does not fail on a loosened threshold (such a change shows only in git history); the scripts do not read the numbers in `task.md` (compared by hand); `benchmarks/generality/README.md` has some stale wording ("M2 (plan Task 7)"); and a comment in the step `make_reference.py` still says "unit of the printed value" although the unit is derived.
+`cfd-reviewer` (Sonnet, xhigh) prepared the references and criteria; its first verdict was "changes" (missing output names), its re-review of commit 6430a0b was "changes" (the independence claim), and on 4817bea it returned "approve". `code-reviewer` (Sonnet, xhigh) returned "approve" with no blocking findings on 6430a0b, and again on the two commits after it (the READMEs' correction and this entry's first version, whose record of D6 and D7 was then made more exact on its findings). Deferred minors: `make_reference.py --check` does not fail on a loosened threshold (such a change shows only in git history); the scripts do not read the numbers in `task.md` (compared by hand); `benchmarks/generality/README.md` has some stale wording ("M2 (plan Task 7)"); and a comment in the step `make_reference.py` still says "unit of the printed value" although the unit is derived.
 
 ## 2026-12-01 milestone: generality set prepared and committed, not yet run by the pipeline
 
