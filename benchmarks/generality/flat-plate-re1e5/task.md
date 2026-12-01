@@ -1,0 +1,3 @@
+Two-dimensional, steady, laminar flow of incompressible air along a thin flat plate set parallel to the flow. The plate has a length of 1 m and zero thickness. The leading edge lies at x = 0. Choose the computational domain so that its boundaries do not affect the result. The kinematic viscosity of the fluid is ν = 1.5·10⁻⁵ m²/s and the density 1.2 kg/m³. The inflow is uniform, with velocity U∞ = 1.5 m/s parallel to the plate. The Reynolds number at the end of the plate is 1·10⁵. The plate has the no-slip condition. Results at the section x = 0.5 m: the local skin-friction coefficient C_f = τ_w / (½·ρ·U∞²), where τ_w is the shear stress on the plate.
+
+Please report this result under the name `skin_friction_coefficient_x0p5`.

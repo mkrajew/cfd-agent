@@ -1,0 +1,51 @@
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       volVectorField;
+    object      U;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+dimensions      [0 1 -1 0 0 0 0];
+
+internalField   uniform (0 0 0);
+
+boundaryField
+{
+    // Fully developed plane-channel profile over the inlet height h = 0.01 m (y from 0 to h)
+    // with mean velocity 0.01 m/s: u = 6 U (y/h) (1 - y/h).
+    inlet
+    {
+        type            exprFixedValue;
+        valueExpr       "vector(6*0.01*(pos().y()/0.01)*(1 - pos().y()/0.01), 0, 0)";
+        value           uniform (0.01 0 0);
+    }
+
+    outlet
+    {
+        type            zeroGradient;
+    }
+
+    topWall
+    {
+        type            noSlip;
+    }
+
+    floor
+    {
+        type            noSlip;
+    }
+
+    stepWalls
+    {
+        type            noSlip;
+    }
+
+    frontAndBack
+    {
+        type            empty;
+    }
+}
+
+// ************************************************************************* //

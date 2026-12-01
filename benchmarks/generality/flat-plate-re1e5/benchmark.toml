@@ -1,0 +1,22 @@
+id = "flat-plate-re1e5"
+family = "flat-plate-boundary-layer"
+task_file = "task.md"
+citation = "Blasius similarity solution of the laminar boundary layer on a flat plate without pressure gradient: local skin-friction coefficient C_f = tau_w/(0.5*rho*U^2) = 2*f''(0)/sqrt(Re_x), with f''' + f*f''/2 = 0, f(0) = f'(0) = 0, f'(inf) = 1. f''(0) = 0.3320573 is computed numerically by make_reference.py; Re_x = U*x/nu = 5e4 at x = 0.5 m from the numbers of task.md, which gives C_f = 0.00297001. Blasius, H. (1908), Z. Math. Phys. 56, 1-37; Toepfer, C. (1912), Z. Math. Phys. 60, 397-398 (the scaling used to solve it); Howarth, L. (1938), Proc. R. Soc. Lond. A 164, 547-579 (tabulated f''(0) = 0.332057). These works are cited from memory and were not read while preparing this benchmark; the reference value does not depend on them. Validity limits and their citations: README.md."
+
+# Reference C_f = 0.00297001: Blasius at Re_x = 5e4, checked by make_reference.py --check.
+# For a finite plate in an unbounded stream the Navier-Stokes value at mid-length is expected
+# slightly ABOVE Blasius (own estimate: 0.6 to 1.7 %, from the displacement effect of the wake;
+# leading-edge and trailing-edge effects are negligible there). See README.md.
+# Threshold 0.05 (accepted: about 0.00282 to 0.00312) is the sum of that bias (up to about 1.7 %),
+# the effect of a reasonable domain (up to about 1.5 %: own estimate for a slip or symmetry top
+# boundary one plate length away; less with an open one) and discretisation and interpolation
+# (about 1 to 2 %, judgement). It rejects, among others, a slip top boundary within about 0.3
+# plate lengths (own estimate: +5 % or more before any other error), a density applied wrongly to
+# the kinematic wall shear (about 20 %), a factor of two and a negative value.
+
+[[criteria]]
+quantity = "skin_friction_coefficient_x0p5"
+kind = "scalar"
+metric = "rel_error"
+threshold = 0.05
+reference_value = 0.00297001

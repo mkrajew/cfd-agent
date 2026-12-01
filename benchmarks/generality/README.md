@@ -8,7 +8,10 @@ system works in general and not only on the development benchmarks in `benchmark
 
 - **The owner writes the tasks, in the owner's own words.** Reference data and acceptance criteria
   are prepared by `cfd-reviewer` in M2 (plan Task 7). No development session writes or edits a task
-  text.
+  text. **Exception in M3, at the owner's request:** a Claude session drafted both tasks first, and
+  the owner then wrote the versions used here, which are close to the drafts. Claude translated them
+  from Polish, and one owner-approved line naming the result was added to each. State this beside
+  the generality results (journal, 2026-12-01).
 - **No generality task is run before the frozen release.** They run only in the M3 campaign, after
   prompts, knowledge notes, image and configuration are frozen as a tagged release. Nothing learned
   from them can flow back into prompts or code. The set may also hold new variants of the
@@ -47,6 +50,13 @@ benchmarks/generality/<id>/
   benchmark.toml    id, family, task_file, citation, [[criteria]]
   task.md           the owner's text, verbatim
   reference/*.csv   reference profiles, or make_reference.py with a --check mode
+  handwritten/      hand-written, LLM-free solution, run with
+                    scripts/run_calibration.py ... --allow-generality --gate
 ```
 
-The set is empty until plan Task 7.
+The set, in run order:
+
+| order | id | family |
+|---|---|---|
+| 1 | `step-re100` | backward-facing step |
+| 2 | `flat-plate-re1e5` | flat-plate boundary layer |
