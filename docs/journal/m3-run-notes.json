@@ -9,6 +9,21 @@
     "repeat_of": null,
     "post_check": "ok"
   },
+  "20261130-091106-laminar-flow-in-a-circular-pipe-at-re-50": {
+    "invalid_reason": null,
+    "repeat_of": null,
+    "post_check": null
+  },
+  "20261130-131725-flow-past-a-circular-cylinder-at-re-20": {
+    "invalid_reason": null,
+    "repeat_of": null,
+    "post_check": null
+  },
+  "20261130-134136-flow-past-a-circular-cylinder-at-re-100": {
+    "invalid_reason": null,
+    "repeat_of": null,
+    "post_check": null
+  },
   "20261202-125803-two-dimensional-steady-laminar-flow-of-a": {
     "invalid_reason": null,
     "repeat_of": null,

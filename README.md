@@ -2,11 +2,12 @@
 
 [![ci](https://github.com/mkrajew/cfd-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/mkrajew/cfd-agent/actions/workflows/ci.yml)
 
-**Status: M2 closed as a partial result (2026-11-26).** In the M2 acceptance series (15 live runs of
-five development benchmarks on one frozen build) 3 runs passed the comparison with reference data,
-all three the lid-driven cavity at Re 100. The M2 goal, a pass for the pipe and for both cylinder
-cases, was **not met**: 0 of 3 passes for each (see [Validation](#validation)). The next steps are in
-`docs/design/m3-carryover-from-m2.md`.
+**Status: M3 closed as a partial result (2026-12-02).** On the frozen release `v0.3.0` (`gpt-5.4`,
+one run per task) 2 of 7 runs passed the comparison with reference data: both lid-driven cavities
+(Re 100 and Re 1000). The pipe, both cylinders and the two generality tasks did not pass: one
+completed and failed the comparison, the other four failed before a result was scored (see
+[Validation](#validation)). One run per task is an observation, not a success rate. The open items
+are in `docs/design/m4-carryover-from-m3.md`; the next milestone, M4, is the report.
 
 Describe a CFD task in plain English; LLM agents build the geometry, mesh and
 OpenFOAM case, run it and report the results. The pipeline is CadQuery, Gmsh,
@@ -95,6 +96,62 @@ checked with a hand-written, LLM-free lid-driven cavity at Re 100 against the ta
 velocities of Ghia et al. (1982). The maximum absolute errors are 0.0049 for u and 0.0087 for v
 (acceptance threshold 0.05). The test passes in CI and on the Azure VM.
 
+**Agents (M3, 2026-12-02, `gpt-5.4`).** One frozen build, release `v0.3.0` (commit 0c6b2e8, image
+`ghcr.io/mkrajew/cfd-agent:sha-0c6b2e8`), model `gpt-5.4` (served as `gpt-5.4-2026-03-05`) with medium
+reasoning effort for all agents, repair mode `in_place`, wall clock 240 min, cost cap $10 per run.
+Each of the five development benchmarks was run **once**, and two generality tasks (written by the
+owner after a Claude draft, never run before the freeze) once each: n = 1 per task, 7 runs, all declared valid by the
+owner. "Passed" means the deterministic Scorer compared the results **with reference data** that the
+agents cannot read; the Critic judges physical checks only.
+
+| Task | Set | n | Result | Compared with reference data? |
+|---|---|---|---|---|
+| Cavity, Re 100 | development | 1 | **passed** (max errors 0.0049 and 0.0090, threshold 0.05) | yes (Scorer); case set-up and `post.py` reviewed |
+| Cavity, Re 1000 | development | 1 | **passed** (0.0159 and 0.0145, threshold 0.05); the solution was not iteratively converged | yes (Scorer); reviewed |
+| Pipe, Re 500 | development | 1 | failed in the Analyst at the wall clock, after two Critic send-backs | no, never scored |
+| Cylinder, Re 20 | development | 1 | failed at Mesh after 3 attempts, no solver run | no, never scored |
+| Cylinder, Re 100 | development | 1 | failed at Mesh after 3 attempts, no solver run | no, never scored |
+| Backward-facing step, Re 100 | generality | 1 | completed, **failed**: reattachment length 4.346 against 5.11 (14.9 % against 8 %) | yes (Scorer) |
+| Flat plate, Re 1e5 | generality | 1 | failed at Mesh after 3 attempts, no solver run | no, never scored |
+
+The table has one row per task here; the journal entry `docs/journal/2026-12-02-m3-complete.md`
+holds the per-run table built by `scripts/campaign_table.py` from the run records (status, stage,
+errors, Critic verdict and agreement, attempts, tokens, cost, wall time, served model, image). No
+generality task was replaced, dropped or left unrun. The two generality tasks are reported with
+their closest stock tutorials (`pitzDaily` and `turbulentFlatPlate`, both turbulent, unlike the
+tasks).
+
+What the M3 results can and cannot say:
+
+- **One run per task (n = 1) is an observation, not a success rate.** A pass means the scored
+  quantities of that run were within the thresholds; it shows no grid or domain independence. A fail
+  shows one way the system can fail. The three runs per benchmark of the M2 acceptance series below
+  (n = 3) are observations, not rates, too.
+- **The two sets do not compare the two models.** M3 ran a different build, with a different cost cap
+  and wall clock, so nothing like "gpt-5.4 is better by X" follows. `gpt-5.4` is a commercial hosted
+  model; the project's open-weight evidence is M1 and M2. The served model name is stored in every
+  run record, because the service can change a deployment on its own (the version read before and
+  after both campaigns was the same).
+- The development benchmarks are the tasks the pipeline was built on. Two generality tasks cannot
+  show how general the system is; they show what happened on those two. Their texts were **drafted
+  with Claude's help** (the owner then wrote close versions), so they are not independent of Claude.
+  The step reference is weak to moderate, the plate reference is analytic (Blasius), and some
+  thresholds are partly judgement.
+- Blind evaluation withholds the project's files only. These are classic published cases whose
+  values a model may know from training, and the agents can search the OpenFOAM tutorials. No
+  deterministic check shows that the reported quantities come from the solution, so an LLM reviewer agent (`cfd-reviewer`) read
+  the post-processing script and case set-up of both passes and found no hard-coded or reference
+  value.
+- The Critic agreed with the Scorer on both passes and disagreed on the step run (Critic
+  `success`, Scorer fail). Critic accuracy is reported separately for M2 and M3 (different models
+  and builds); on a result without reference data a Critic verdict is a physical check only.
+- Tracked model cost of the campaign was $16.92 of the $50 model budget ($1.13 to $5.72 per run);
+  Cost Management billed the five development runs at the same $12.36. The causes of most failures
+  were not tested; they are listed as open items in `docs/design/m4-carryover-from-m3.md`.
+
+The campaign is described in `docs/journal/2026-12-02-m3-complete.md` and the entries before it;
+release notes are in `docs/release-notes/v0.3.0.md`.
+
 **Agents (M2 acceptance series, 2026-11-25).** One frozen build (image
 `ghcr.io/mkrajew/cfd-agent:sha-901dcf8`), model `gpt-oss-120b` with medium reasoning effort, repair
 mode `in_place` (`--repair-mode in_place`; the default is `fresh`), default run limits. The pipeline
@@ -131,7 +188,7 @@ solver that the pipeline does not run, and the run stopped on an internal error.
   general rules), so the passes are not evidence about unseen tasks.
 - The OpenFOAM tutorials are searchable by the agents, and some are close relatives of the
   benchmarks. A pass partly measures retrieval and adaptation of a stock set-up, and says little
-  about unfamiliar problems. The generality test set, meant to measure that, is not written yet.
+  about unfamiliar problems. The generality test set, meant to measure that, was written in M3 (two tasks, see above).
 
 The series is described in `docs/journal/2026-11-25-m2-task-19-acceptance-series.md`.
 
