@@ -7,7 +7,7 @@ one run per task) 2 of 7 runs passed the comparison with reference data: both li
 (Re 100 and Re 1000). The pipe, both cylinders and the two generality tasks did not pass: one
 completed and failed the comparison, the other four failed before a result was scored (see
 [Validation](#validation)). One run per task is an observation, not a success rate. The open items
-are in `docs/design/m4-carryover-from-m3.md`; the next milestone, M4, is the report.
+are in `docs/design/m4-carryover-from-m3.md`; the next milestone, M4, is a blind Claude Code arm on the same tasks (ADR-0011), and the report is M5.
 
 Describe a CFD task in plain English; LLM agents build the geometry, mesh and
 OpenFOAM case, run it and report the results. The pipeline is CadQuery, Gmsh,
