@@ -338,7 +338,7 @@ Other Claude Code files:
 | **M4 Claude Code blind arm** | A fresh Claude Code session, blind to references, solves the seven M3 tasks itself (geometry, mesh, set-up on the laptop; compute on the VM; analysis on the laptop), at most three computations per task; the Scorer runs afterwards (ADR-0011) | A table of observations, one row per task, with every attempt recorded, approved by the owner |
 | **M5 Report** | §11 process | PDF approved by the owner |
 
-Amended by ADR-0011 (2026-12-02): M4 is the Claude Code blind arm; the report moved from M4 to M5.
+Amended by ADR-0011 (owner decisions 1-3 of 2026-12-02; details pending the owner's approval of the M4 plan): M4 is the Claude Code blind arm; the report moved from M4 to M5.
 
 ## 13. Growth path (not in scope now)
 1. Remote CLI: `cfdagent submit` starts the VM, uploads, waits, downloads.
@@ -381,7 +381,7 @@ Note, 2026-11-14: the owner raised the M0–M2 envelope from $30 to $35, taking 
 
 Note, 2026-11-27: the owner raised the M3 envelope from $45 to about $60, taking about $15 from the reserve (about $5 left), and set for the gpt-5.4 campaign a per-run cost cap of $10 and a budget of $50 of tracked model cost. The table keeps the original figure; ADR-0010 and the M3 plan's budget section give the details.
 
-Note, 2026-12-02: ADR-0011 proposes an M4 envelope of at most $5 for VM time and storage of the Claude Code blind arm; the fixed monthly cost of the kept environment is reported separately. The M4 plan's budget section gives the estimate.
+Note, 2026-12-02: ADR-0011 proposes an M4 envelope of at most $5 for VM time and storage of the Claude Code blind arm, taken from the unused part of the M3 envelope (about $60 approved, about $20 expected spent), not from the reserve; the fixed monthly cost of the kept environment is reported separately. The M4 plan's budget section gives the estimate.
 
 - Inside an approved envelope, starting/stopping the VM and running tests/benchmarks need no per-action approval.
 - **Standing approval (owner's decision, 2026-11-14, replaces the earlier rule that creating or changing Azure resources always needs approval):** inside `rg-cfdagent` and the envelope, `az` commands including create, update, delete, role assignments and Bicep deployments run without per-command approval. The main session announces the task in chat first (what is done, with the cost estimate) and then works without further questions. Still needing explicit approval: anything outside `rg-cfdagent` or at subscription or Entra level, deleting the resource group, the storage account or the `runs` container, any task or campaign estimated above $5, and anything that would exceed the envelope.
