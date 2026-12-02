@@ -21,7 +21,8 @@ infra/               Bicep, VM scripts; read infra/CLAUDE.md before touching it
 examples/            a few curated successful runs (later; no results in git otherwise)
 docs/design/         design document (approved 2026-10-28), carry-over lists between milestones
 docs/adr/            architecture decision records
-docs/runbooks/       VM host set-up and the first live run, with observed numbers
+docs/runbooks/       VM host set-up, the first live run and the M3 campaign, with observed numbers
+docs/release-notes/  notes of each frozen release (v0.2.0, v0.3.0); results with n per task
 docs/journal/        research journal (format in docs/journal/README.md)
 docs/report/         final report (written by report-writer, milestone M4)
 docs/superpowers/    implementation plans
@@ -31,6 +32,10 @@ docs/superpowers/    implementation plans
 Cloud-agent prompts live in `src/cfdagent/prompts/` and are not CLAUDE.md files.
 
 Where to look in the design: constraints section 3, pipeline and gates 6.2, cloud agents 6.3, sandbox 6.7, infrastructure 7, repository practices 8, benchmarks and evaluation 9, local agents 10, report process 11, milestones 12, budget 14.
+
+## Status
+
+M3 was closed on 2026-12-02 as a partial result (ADR-0010): release `v0.3.0` (commit 0c6b2e8), `gpt-5.4`, one run per task, 2 of 7 runs passed the Scorer (both cavities; none of the 2 generality tasks). One run per task is an observation, not a success rate, and the M3 and M2 results do not compare the models; state this wherever results appear (README Validation, `docs/release-notes/v0.3.0.md`). The next milestone, M4, is the report; open items are in `docs/design/m4-carryover-from-m3.md` and nothing there is decided. The Azure environment (VM, disk, public IP, storage, about $8.6 a month idle) is kept by the owner's decision of 2026-12-02. M3 budget: envelope about $60, campaign model budget $50, about $20 expected spent (ADR-0010, journal `2026-12-02-m3-complete.md`).
 
 ## Language
 
@@ -45,7 +50,7 @@ Where to look in the design: constraints section 3, pipeline and gates 6.2, clou
 4. **Azure: announce, then work; no spending beyond the envelope.** Standing approval (owner's decision, 2026-11-14): inside `rg-cfdagent` and the approved envelope (M0-M2: at most $35, raised from $30 by the owner on 2026-11-14), the main session runs `az` commands, including create, update, delete, role assignments and Bicep deployments, without asking per command. Before starting a task that uses Azure, it tells the owner in chat, in a few sentences, what will be done on the machine or in Azure and what it costs (VM time only, or also changes to resources, with the cost estimate), and then works without further questions in that task. Still needing explicit chat approval first: anything outside `rg-cfdagent` or at subscription or Entra level (`az account`, `az ad`), deleting the resource group, the storage account or the `runs` container (run results are not in git), any task or campaign estimated above $5 and anything that would exceed the envelope. These exceptions are a written rule that the session follows, not a technical barrier: `.claude/settings.json` blocks only the common delete commands for the resource group, the storage account and storage containers (and force pushes) as a backstop, and does not cover every route (`az rest`, `az resource delete`, blob deletion). The project's own deployment (`infra/main.bicep` through `infra/scripts/deploy.ps1`, including its subscription-scope `what-if` and `create`) counts as inside `rg-cfdagent`. Starting, stopping or deallocating the project VM and running tests or benchmarks inside the envelope need no approval either. Every infra change comes with a cost estimate.
 5. **No secrets.** No keys, tokens, passwords, subscription IDs, IP addresses or e-mail addresses in the repository. Parameters that need them read environment variables. Authentication is keyless (managed identity, Entra ID). gitleaks runs in pre-commit.
 6. **Generality rule.** Prompts, knowledge notes and tool code contain only general CFD/OpenFOAM knowledge, never anything specific to a test case. Tool code in `src/` must not mention cavity, pipe or cylinder. Improvements found while debugging are phrased as general rules. Case-specific content lives only in `benchmarks/` and `tests/fixtures/`. `cfd-reviewer` blocks violations.
-7. **Blind evaluation.** Agents must never be able to read `benchmarks/` reference data or acceptance criteria during a run. In M0 keep them out of `src/cfdagent/knowledge/`.
+7. **Blind evaluation.** Agents must never be able to read `benchmarks/` reference data or acceptance criteria during a run. In M0 keep them out of `src/cfdagent/knowledge/`. `benchmarks/generality/**` is also under a `Read` deny rule in `.claude/settings.json`; only the owner lifts and restores it, by hand, and a session that changes pipeline code does not read it or the journal entries of the generality tasks (ADR-0010 points 5 and 6).
 8. **No simulation results in git.** Results go to Azure Blob Storage; `examples/` is curated by hand later.
 9. **Pipeline invariants.** CadQuery creates every geometry; there is no blockMesh path (blockMesh only for test fixtures). 2D cases are one cell thick with `empty` front and back patches. Max 4 MPI ranks. OpenFOAM is ESI (openfoam.com) with the exact version pinned in the Dockerfile.
 10. **Journal.** Invoke the `scribe` agent at each milestone and at the end of every work session. Larger architecture decisions also become ADRs.
