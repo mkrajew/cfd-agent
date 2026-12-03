@@ -6,7 +6,7 @@
 
 **Architecture:**
 - The blind session writes, per task, a directory in the format of a hand-written calibration fixture.
-- A small tested helper in the blind folder packs it and uploads it to a new blob container. It then calls a fixed script on the VM. That script runs `scripts/run_calibration.py` in **compute-only mode** in the frozen image (no `--benchmark`, no Scorer, no `benchmarks/` on that path) and uploads the kept work directory and the report.
+- A small tested helper in the blind folder packs it and uploads it to a new blob container. It then calls a fixed script on the VM. That script runs `scripts/calibration_steps.py`, the compute steps of `run_calibration.py` split out by Task 1 with no scoring code, in the frozen image (no Scorer, no `benchmarks/` on that path), and uploads the kept work directory and the report.
 - The coordinating session later scores the declared attempt's `quantities.json` with the new **score-only mode**, without recomputing.
 - `src/` stays at `v0.3.0`.
 
@@ -37,7 +37,7 @@
   - No change to `src/`, `docker/`, `benchmarks/`, prompts or notes.
   - The VM computes in the image `ghcr.io/mkrajew/cfd-agent:sha-0c6b2e8`.
   - Changes are limited to three places:
-    - `scripts/run_calibration.py` (Task 1);
+    - `scripts/run_calibration.py` and the new `scripts/calibration_steps.py` (Task 1);
     - the new `scripts/m4/` (Task 2);
     - in `infra/`, only one new blob container `m4-blind` and its role assignments (Task 2), plus the milestone names in `scripts/github-setup.sh` (Task 2).
   - `git diff 0c6b2e8 <runner-commit> -- src` must stay empty (Task 2 checks it).
@@ -105,7 +105,7 @@
   - no repository file is visible from it;
   - no `CLAUDE.md` of a parent directory is loaded;
   - Claude Code's auto-memory for it is new and empty.
-- **The laptop runner** is in `%USERPROFILE%\m4-runner\<commit>`, read-only to the session. It holds only the modules that the compute, mesh-only and trial paths import, found by an import trace (Task 2): `scripts/run_calibration.py`, `cfdagent.manifest`, `cfdagent.quantities`, `cfdagent.tools` and what they import. It leaves out `bench/`, `cli.py`, `agents/`, `prompts/`, `knowledge/`, the orchestrator, `storage/` and `llm/`, and it has no `benchmarks/`. The B6 forbidden-string scan covers it.
+- **The laptop runner** is in `%USERPROFILE%\m4-runner\<commit>`, read-only to the session. It holds only the modules that the compute, mesh-only and trial paths import, found by an import trace (Task 2) and committed as `scripts/m4/runner_files.txt`: `scripts/calibration_steps.py` (never `run_calibration.py`, which holds the scoring code), `cfdagent.manifest`, `cfdagent.quantities`, `cfdagent.tools` and what they import. It leaves out `bench/`, `cli.py`, `agents/`, `prompts/`, `knowledge/`, the orchestrator, `storage/` and `llm/`, and it has no `benchmarks/`. The B6 forbidden-string scan covers it.
 - **The VM runner** is in `/opt/m4-runner/<commit>`. The coordinating session installs the VM script there (Task 2); the blind folder never sends code to the VM.
 - **Starting a session:** the owner starts each blind session by hand in the desktop app on the blind folder. It is **not** started from a session of this project's family, because a started or forked session would carry this conversation's context and a shared notes folder.
 
@@ -228,6 +228,7 @@ The blind README states these rules, verbatim in substance.
 8. **Declaring the result.**
    - At the end of a task the session declares the attempt that is the result, on physical grounds only. By default it is the latest attempt that completed, passed the convergence gate and passed the session's own checks. Declaring an attempt that failed the gate needs a stated physical reason.
    - It writes its assessment of how far it trusts the result, as physical checks only.
+   - `comparison.md`, if any, is written after the declaration and before the final `archive`, so the blob and the audit hold it.
    - Then it runs `archive`.
    - A task may end with no usable attempt; that is a result.
 
@@ -240,7 +241,7 @@ The blind README states these rules, verbatim in substance.
   - Each `tasks/<id>/task.md` has the same SHA-256 as its source in the repository.
   - Each note has the same SHA-256 as `src/cfdagent/knowledge/notes/<note>` at `v0.3.0`.
   - `tools/m4.py`, `README.md` and `.claude/settings.json` each match their source in `scripts/m4/`.
-  - The runner export's file list and hashes match a fresh `git archive` of the runner commit.
+  - The runner holds exactly the files of `scripts/m4/runner_files.txt`, each with the SHA-256 of `git show <runner-commit>:<path>`.
 - **No forbidden strings.** No file outside `tasks/` and `work/`, and no file of the laptop runner, contains any of: `benchmarks/`, `handwritten`, `benchmark.toml`, `make_reference`, `docs/journal`, `release-notes`, `carryover`, `--container-name runs`, `dist-info`, `cfdagent-src`, `ghcr.io`.
 - **No loaded context.**
   - No `CLAUDE.md` in the folder or in any parent.
@@ -331,7 +332,7 @@ That is the smallest change that keeps the blind route free of `benchmarks/` and
    - starts a detached container of `ghcr.io/mkrajew/cfd-agent:sha-0c6b2e8`:
      - with `--network none`;
      - with the runner read-only at `/work`, the fixture read-only at `/fixture` and an output directory at `/out`;
-     - running `python scripts/run_calibration.py /fixture --keep /out/work --gate --n-procs <n>`;
+     - running `python scripts/calibration_steps.py /fixture --keep /out/work --gate --n-procs <n>`;
    - starts a host-side `nohup` watcher. The watcher:
      - waits for the container;
      - packs `/out/work` without `processor*` directories (for a failed run, with the latest `processor*` time);
@@ -402,7 +403,11 @@ A blind set-up may be finer or slower:
 
 ## Owner gates
 
-- **G1:** approve ADR-0011 and this plan, with D2-D5.
+- **G1:** approve ADR-0011 and this plan, with D2-D5, and confirm the plan's readings of ADR-0011 point 3:
+  - a computation counts once it has started on the VM;
+  - the set-up-error redo class (B5.4 e);
+  - one owner-granted replacement for a computation the VM never finished;
+  - comparisons with external values only after the task's declaration, never acted on.
 - **G2:** after Task 3 the pre-flight check passes; the owner starts each blind session by hand, under the B7 rules (Task 4).
 - **G3:** for Task 6 the owner lifts the Read deny rule on `benchmarks/generality/**` and restores it afterwards; the session checks both.
 - **G4:** the owner approves the results (Task 7).
@@ -431,7 +436,8 @@ A blind set-up may be finer or slower:
 ### Task 1: Compute-only, mesh-only and score-only modes of `run_calibration.py`
 
 **Files:**
-- Modify: `scripts/run_calibration.py`
+- Create: `scripts/calibration_steps.py`: the steps, the compute-only CLI and `--until`, with no scoring code and none of the B6 forbidden strings
+- Modify: `scripts/run_calibration.py`: imports the steps, keeps the scoring and the `--benchmark` and `--score` modes
 - Test: `tests/unit/test_run_calibration.py`
 
 **Interfaces:**
@@ -486,8 +492,11 @@ def test_compute_only_never_imports_cfdagent_bench(fixture_dir, fake_steps):
     sys.modules.pop("cfdagent.bench.scoring", None)
     run_calibration.calibrate(fixture_dir, None)
     assert "cfdagent.bench.scoring" not in sys.modules
-def test_the_docstring_names_no_fixture_path():
-    assert "tests/fixtures" not in run_calibration.__doc__
+def test_calibration_steps_holds_no_forbidden_string():
+    text = Path("scripts/calibration_steps.py").read_text(encoding="utf-8")
+    assert not [s for s in FORBIDDEN_STRINGS if s in text]  # FORBIDDEN_STRINGS imported from scripts/m4/preflight.py (Task 2), or a shared constant module created here
+def test_calibration_steps_never_imports_the_scorer():
+    assert "cfdagent.bench" not in Path("scripts/calibration_steps.py").read_text(encoding="utf-8")
 def test_score_only_scores_a_quantities_file(tmp_path, registry_with_one_profile): ...
 def test_score_only_prints_the_file_hash(tmp_path, registry_with_one_profile, capsys):
     run_calibration.main(["--score", str(q), "--benchmark", "demo"])
@@ -502,17 +511,19 @@ The existing tests stay unchanged and green: with `--benchmark` the behaviour is
 - [ ] **Step 2: Run them and expect FAIL.**
   - Run: `uv run pytest tests/unit/test_run_calibration.py -v`.
   - Expected: the new tests fail.
-- [ ] **Step 3: Implement** in `scripts/run_calibration.py`.
+- [ ] **Step 3: Implement** in `scripts/calibration_steps.py` and `scripts/run_calibration.py`.
   - Split `_check_inputs` so the fixture checks run without the registry.
   - `_run_steps` returns after the mesh gate for `until="mesh"`, and skips `score` when `benchmark is None`.
   - Wrap the step calls so the listed exceptions become `_StepFailed`.
   - `score_quantities` reuses `_criterion_rows`.
   - `format_report` prints `result: not scored (compute only)` and, for score-only, the file path and SHA-256.
-  - Update the module docstring: the modes, and that compute-only never opens `benchmarks/`. Usage examples use a neutral `<fixture_dir>`; no path under `tests/fixtures/` appears.
+  - Move the steps (`_run_steps` up to `post.py`, `_fixture_settings`, `_gate_settings`, the run summary) into `scripts/calibration_steps.py` with its own CLI `python scripts/calibration_steps.py <fixture_dir> [--until mesh|trial] [--keep DIR] [--gate] [--n-procs N]`, exit 0 when every step succeeded and the gate (if asked) passed. Its docstring says "never loads the benchmark registry" and uses a neutral `<fixture_dir>`.
+  - `until="trial"`: after the mesh gate, copy `case/`, read `application` from `controlDict`, call `trial_run(case_dir, solver, steps=3)` and return before `run_solver`.
+  - `run_calibration.py` imports the steps; without `--benchmark` it runs them unscored, as specified above.
   - Move `from cfdagent.bench.scoring import score` from the top of `_run_steps` into the scoring branch, so compute-only, mesh-only and trial never import `cfdagent.bench`.
 - [ ] **Step 4: Run them and expect PASS**, then run `uv run pytest` and lint.
 - [ ] **Step 5: Check in the image.**
-  - Run, in one container: `python scripts/run_calibration.py tests/fixtures/handwritten/cavity_re100 --gate --keep /tmp/k && test -f /tmp/k/quantities.json && echo QUANTITIES_OK` (through `bash -c` in `cfdagent:dev`, repository mounted at `/work`).
+  - Run, in one container: `python scripts/calibration_steps.py tests/fixtures/handwritten/cavity_re100 --gate --keep /tmp/k && test -f /tmp/k/quantities.json && echo QUANTITIES_OK` (through `bash -c` in `cfdagent:dev`, repository mounted at `/work`).
   - Expected: exit 0, `result: not scored`, and `QUANTITIES_OK`.
 - [ ] **Step 6: Standard close.** Branch `feat/m4-calibration-modes`; commit `feat: compute-only, mesh-only and score-only modes of run_calibration`.
 
@@ -533,7 +544,7 @@ The existing tests stay unchanged and green: with `--benchmark` the behaviour is
 - Test: `tests/unit/test_m4_helper.py`, `tests/unit/test_m4_preflight.py`.
 
 **Interfaces:**
-- Consumes: Task 1's CLI (`run_calibration.py <fixture> --keep DIR --gate --n-procs N`; `--until mesh`).
+- Consumes: Task 1's CLI (`calibration_steps.py <fixture> --keep DIR --gate --n-procs N`; `--until mesh|trial`), and `FORBIDDEN_STRINGS` shared with Task 1's test.
 - Produces:
   - The commands `python tools/m4.py local|submit|status|fetch|post|archive <task> <attempt> [--n-procs N] [--until mesh|trial]`.
   - `tools/m4.env`: `M4_STORAGE_ACCOUNT`, `M4_RESOURCE_GROUP`, `M4_VM`, `M4_LOCAL_IMAGE`, `M4_RUNNER_DIR`.
@@ -561,6 +572,7 @@ The existing tests stay unchanged and green: with `--benchmark` the behaviour is
   - `test_preflight_fails_on_a_hash_mismatch` (a task, a note, a tool, the README, the settings, the runner);
   - `test_preflight_fails_on_a_forbidden_string`;
   - `test_preflight_fails_on_a_forbidden_string_in_the_runner`;
+  - `test_preflight_fails_on_an_extra_runner_file`;
   - `test_preflight_fails_on_a_settings_local_file`;
   - `test_preflight_fails_on_a_parent_claude_md`.
 - [ ] **Step 2: Run them and expect FAIL.**
