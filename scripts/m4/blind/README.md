@@ -78,7 +78,7 @@ The steps that run a fixture, in order: geometry script, geometry check (one val
 - **Not checked:** a transient case without periodic outputs. Your own monitors carry that burden.
 - **Solver limit:** 60 minutes of solver wall time, then the solver is killed: no reconstruction, no `post.py`, no `quantities.json`. The whole computation (mesh, solver, post-processing) is killed after 100 minutes.
 - **Parallel runs:** only the latest time is reconstructed. `processor*` directories come back only for a failed run, and only their latest time.
-- **Hardware:** 4 vCPUs (2 physical cores with SMT), 16 GB of memory, at most 4 MPI ranks. Measured throughput: __THROUGHPUT__. It varies with the number of pressure-solver iterations per step; use it to estimate the run time of your mesh and time step before you submit.
+- **Hardware:** 4 vCPUs (2 physical cores with SMT), 16 GB of memory, at most 4 MPI ranks. Measured throughput, in cells × steps per second of solver wall time: about 0.8 million with `icoFoam` on 1 rank, and about 1.15 million with `icoFoam` on 4 ranks (on a small mesh; the parallel gain is usually larger on larger meshes). It varies with the number of pressure-solver iterations per step; use it to estimate the run time of your mesh and time step before you submit.
 
 ## 5. The helper `tools/m4.py`
 
