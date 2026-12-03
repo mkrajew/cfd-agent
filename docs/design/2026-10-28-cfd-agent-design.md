@@ -375,7 +375,7 @@ The optional heated-cavity task is the first thing dropped inside row 1. Estimat
 | M0–M2 development | ≤ $30 (raised to ≤ $35 by the owner on 2026-11-14, see the note below) |
 | M3 campaign | ≤ $45 (raised to about $60 by the owner on 2026-11-27, see the note below) |
 | Reserve | ≈ $25, never spent without a separate owner decision |
-| M4 Claude Code blind arm | ≤ $5 proposed (VM time and storage; ADR-0011) |
+| M4 Claude Code blind arm | ≤ $5 proposed, out of the unused M3 envelope (VM time and storage; ADR-0011) |
 
 Note, 2026-11-14: the owner raised the M0–M2 envelope from $30 to $35, taking $5 from the reserve (about $20 left). The table keeps the original figure; the M2 plan's budget section gives the reason.
 

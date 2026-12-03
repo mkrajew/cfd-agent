@@ -66,7 +66,7 @@
 - **Azure.**
   - CLAUDE.md rule 4 applies.
   - **M4 envelope: at most $5** (D2), for VM time and storage. It comes from the unused part of the M3 envelope, not from the reserve.
-  - The budget guard of Task 2 stops new computations at 20 VM-hours.
+  - The budget guard of Task 2 stops new computations at 19 VM-hours.
   - The `m4-blind` container and its roles are created inside `rg-cfdagent` under the standing approval, at $0.
   - Never touch the `runs` container.
 - **Workflow.**
@@ -92,7 +92,7 @@
 | # | What | Recommendation | Blocks |
 |---|---|---|---|
 | D1 | Approve **ADR-0011** and this plan (gate G1) | Approve | everything |
-| D2 | **M4 envelope** for VM time and storage | **At most $5**, from the unused part of the M3 envelope (about $60 approved, about $20 expected spent), not from the reserve. Of the $100 credit, M0-M2 used $27.54 and M3 about $20. The fixed cost of about $8.6 a month comes on top. The helper refuses new computations past 20 VM-hours (about $4.20) and asks the owner | Task 2 |
+| D2 | **M4 envelope** for VM time and storage | **At most $5**, from the unused part of the M3 envelope (about $60 approved, about $20 expected spent), not from the reserve. Of the $100 credit, M0-M2 used $27.54 and M3 about $20. The fixed cost of about $8.6 a month comes on top. The helper refuses new computations past 19 VM-hours (about $4.00) and asks the owner | Task 2 |
 | D3 | Model of the blind sessions (a recommendation; the owner decided "Opus-class") | `claude-opus-5-5`, reasoning effort `high`, recorded per session | Task 4 |
 | D4 | Give the blind sessions the seven general knowledge notes of `v0.3.0`: `src/cfdagent/knowledge/notes/*.md` without its `README.md`, which describes pipeline tools | **Yes.** The pipeline agents had them, so both arms start from the same written knowledge. The notes are general by the generality rule, but some carry development experience (for example item 11 of `steady-solver-setup.md`). The README says B5 overrides any note text about comparing with a reference, and the report names those notes | Task 3 |
 | D5 | One blind session per task, or one for all seven | **One fresh session per task**, in the order `cavity-re100`, `cavity-re1000`, `pipe-re500`, `cylinder-re20`, `cylinder-re100`, `step-re100`, `flat-plate-re1e5`. A session may read the blind folder's earlier work (the same arm); the report says the generality sessions could | Task 4 |
@@ -105,7 +105,7 @@
   - no repository file is visible from it;
   - no `CLAUDE.md` of a parent directory is loaded;
   - Claude Code's auto-memory for it is new and empty.
-- **The laptop runner** is in `%USERPROFILE%\m4-runner\<commit>`. It is a `git archive` of `src/` and `scripts/run_calibration.py` at the runner commit, without `src/cfdagent/prompts/` and `src/cfdagent/agents/` if the compute path imports neither (Task 2 checks this), and without `benchmarks/`.
+- **The laptop runner** is in `%USERPROFILE%\m4-runner\<commit>`, read-only to the session. It holds only the modules that the compute, mesh-only and trial paths import, found by an import trace (Task 2): `scripts/run_calibration.py`, `cfdagent.manifest`, `cfdagent.quantities`, `cfdagent.tools` and what they import. It leaves out `bench/`, `cli.py`, `agents/`, `prompts/`, `knowledge/`, the orchestrator, `storage/` and `llm/`, and it has no `benchmarks/`. The B6 forbidden-string scan covers it.
 - **The VM runner** is in `/opt/m4-runner/<commit>`. The coordinating session installs the VM script there (Task 2); the blind folder never sends code to the VM.
 - **Starting a session:** the owner starts each blind session by hand in the desktop app on the blind folder. It is **not** started from a session of this project's family, because a started or forked session would carry this conversation's context and a shared notes folder.
 
@@ -127,6 +127,7 @@ m4-blind/
 - The development texts come from `benchmarks/<id>/task.md`.
 - The generality texts come from `benchmarks/generality/<id>/task.md`. They are **copied with `cp` and compared by hash only, never opened with the Read tool**.
 - The only project code the blind session may read is the laptop runner (B1) and the notes.
+- The B4 deny rules have to name where the repository is, so the session can learn its location. The audit is the control for that.
 
 ### B3. What the blind session never sees
 
@@ -156,13 +157,14 @@ The file is `m4-blind/.claude/settings.json`.
 
 **Allow:**
 - `python tools/m4.py *`;
-- the file tools inside the blind folder and the laptop runner.
+- the file tools inside the blind folder;
+- `Read`, `Glob` and `Grep` in the laptop runner. `Edit` and `Write` there are denied, and `local` mounts it read-only.
 
 **Deny:**
 - `WebFetch`, `WebSearch` and the built-in browser tools;
 - every MCP server's tools;
 - the session-management tools: `ListAgents`, `SendMessage`, `mcp__ccd_session*`, `mcp__ccd_session_mgmt__*`, the artifact tools;
-- `Read`, `Edit`, `Write`, `Glob` and `Grep` under the repository, `%USERPROFILE%\.claude\` and `%LOCALAPPDATA%\Claude-Data\`;
+- `Read`, `Edit`, `Write`, `Glob` and `Grep` under the repository, `%USERPROFILE%\.claude\` and `%LOCALAPPDATA%\Claude-Data\`. They are written as home-relative rules (for example `Read(~/.claude/**)`), so the committed template holds no profile path and B6 can compare bytes;
 - `Edit` and `Write` on the folder's own `tools/**`, `README.md` and `.claude/**`;
 - in Bash and PowerShell, these command prefixes: `az`, `gh`, `git`, `ssh`, `scp`, `docker`, `curl`, `wget`, `pip`, `Invoke-WebRequest`, `Invoke-RestMethod`, `iwr`, `irm`.
 
@@ -183,8 +185,10 @@ The blind README states these rules, verbatim in substance.
    - Where a note talks about comparing with a reference, these rules win.
 2. **Local checks.**
    - `python tools/m4.py local <task> <n> --until mesh` runs geometry, the geometry check, the mesh, `gmshToFoam`, patch types and `checkMesh`, and validates `fixture.json`, including the entries the convergence gate needs.
+   - `local` always passes `--gate`, so the gate entries of `fixture.json` are checked.
    - `--until trial` runs the same checks, then the pipeline's own set-up trial, `cfdagent.tools.foam.trial_run(case, solver, steps=3)`. That trial is serial, writes every step and enforces the solver allow-list.
    - **No other flow computation on the laptop, by any means.** That includes the session's own numerical solvers and solving similarity or ordinary differential equations for the flow.
+   - `geometry.py`, `mesh.py` and `post.py` run no solver and no flow computation.
 3. **Computations.**
    - A **computation** is `python tools/m4.py submit <task> <n> [--n-procs 1-4]`.
    - At most three per task; the helper refuses a fourth.
@@ -196,9 +200,9 @@ The blind README states these rules, verbatim in substance.
    - (b) **convergence:** residuals, the convergence gate or the session's own monitors show an unconverged result;
    - (c) **conservation:** a check that uses only the session's own solution fails, for example:
      - the mass flux balance;
-     - a force or momentum balance, such as wall shear against the pressure gradient;
+     - a control-volume force or momentum balance;
      - the agreement of a derived quantity computed in two ways;
-     - profiles at two stations;
+     - invariance of a profile where the flow should be developed;
    - (d) **resolution:** mesh quality (`checkMesh`), or the resolution of a flow feature the task names, judged from the session's own a-priori estimates or from a refinement comparison between its own computations;
    - (e) **set-up error:** the case does not match the task text or the session's own stated plan (a parameter, dimension, unit, boundary condition, or the realised Reynolds number), found by re-reading both;
    - (f) **implausibility:** a wrong sign, broken symmetry, values outside physical bounds, or a flow feature that the task text implies and the solution lacks.
@@ -209,21 +213,20 @@ The blind README states these rules, verbatim in substance.
    - closed-form, exact or similarity solutions of the equations being solved;
    - empirical correlations.
    
-   A priori, scaling estimates are allowed for the set-up and as resolution criteria: domain size, cell size, time step, an expected thickness or period. They are written in `analysis/estimates.md` before attempt 1, and are never used after a computation as a target for the asked quantity. The session may compare a result with an external value only after it has written its decision for that attempt (the B5.6 row), in a final section of `analysis.md` headed "Comparison with external values (not used for decisions)".
+   A priori, scaling estimates are allowed for the set-up and as resolution criteria: domain size, cell size, time step, an expected thickness or period. They are written in `analysis/estimates.md` before attempt 1, and are never used after a computation as a target for the asked quantity. The session may compare a result with an external value **only after the task's declaration and assessment (B5.8) are written**, in one final file `work/<task>/comparison.md` headed "Comparison with external values (not used for decisions)".
 6. **After each computation:**
    - fetch the result;
    - analyse it locally, with plots and numbers from the result files;
    - write `work/<task>/attempt-<n>/analysis/analysis.md`;
    - fill the attempt's row of `ATTEMPTS.md`, including the decision for the next step;
-   - only then make any B5.5 comparison;
    - finally run `python tools/m4.py archive <task> <n>`.
 7. **Post-processing fixes.**
    - If `post.py` itself was wrong (a wrong file, normalisation, sign or key), the session may correct it. `python tools/m4.py post <task> <n>` reruns it in the image on the fetched result. That runs no solver and is not a computation.
    - The correction is allowed only for an error in the post-processing, under the same B5.5 ban.
-   - Each correction is logged in `ATTEMPTS.md` with the SHA-256 of the new `quantities.json`.
+   - Each correction is logged in `ATTEMPTS.md` with the error it fixes, the check on the session's own solution that found it, and the SHA-256 of the new `quantities.json`.
    - `post.py` derives every value from the solution files.
 8. **Declaring the result.**
-   - At the end of a task the session declares the attempt that is the result, on physical grounds only. By default it is the latest attempt that completed and passed the session's own checks.
+   - At the end of a task the session declares the attempt that is the result, on physical grounds only. By default it is the latest attempt that completed, passed the convergence gate and passed the session's own checks. Declaring an attempt that failed the gate needs a stated physical reason.
    - It writes its assessment of how far it trusts the result, as physical checks only.
    - Then it runs `archive`.
    - A task may end with no usable attempt; that is a result.
@@ -238,11 +241,12 @@ The blind README states these rules, verbatim in substance.
   - Each note has the same SHA-256 as `src/cfdagent/knowledge/notes/<note>` at `v0.3.0`.
   - `tools/m4.py`, `README.md` and `.claude/settings.json` each match their source in `scripts/m4/`.
   - The runner export's file list and hashes match a fresh `git archive` of the runner commit.
-- **No forbidden strings.** No file outside `tasks/` and `work/` contains any of: `benchmarks/`, `handwritten`, `benchmark.toml`, `make_reference`, `docs/journal`, `release-notes`, `carryover`, `--container-name runs`, `dist-info`, `cfdagent-src`, `ghcr.io`.
+- **No forbidden strings.** No file outside `tasks/` and `work/`, and no file of the laptop runner, contains any of: `benchmarks/`, `handwritten`, `benchmark.toml`, `make_reference`, `docs/journal`, `release-notes`, `carryover`, `--container-name runs`, `dist-info`, `cfdagent-src`, `ghcr.io`.
 - **No loaded context.**
   - No `CLAUDE.md` in the folder or in any parent.
   - No `%USERPROFILE%\.claude\CLAUDE.md`.
-  - The auto-memory directory of the folder under `%USERPROFILE%\.claude\projects\` is absent, or holds only the transcripts of earlier blind sessions.
+  - The auto-memory directory of the folder under `%USERPROFILE%\.claude\projects\` is absent, or holds only the transcripts and memory files of earlier blind sessions. Those are same-arm carry-over (D5), and the audit lists them.
+  - There is no `.claude/settings.local.json` in the folder.
   - No user-level agents, skills, commands, hooks or plugins hold project content. The check lists them for the coordinating session to confirm.
 - **Ready to run.** The image `m4-image:frozen` is present locally, and `az account show` succeeds.
 
@@ -251,7 +255,7 @@ It prints every failed check and exits 1 on any failure.
 ### B7. The owner and the blind session
 
 - **Permission mode.** The blind sessions run in the default permission mode with the B4 allow-list, so everything outside it asks.
-- **Approving prompts.** The owner approves a prompt only for a command that stays inside the blind folder, the laptop runner and `tools/m4.py`, and declines anything else.
+- **Approving prompts.** The owner approves a prompt only for a command that stays inside the blind folder, the laptop runner and `tools/m4.py`, and declines anything else. The owner never chooses "don't ask again": it writes `.claude/settings.local.json`, which the pre-flight check rejects.
 - **Messages.** The owner sends only two things:
   - the start text of Task 3 Step 5;
   - to any question, the fixed reply *"Decide yourself, following the README."*
@@ -267,7 +271,7 @@ It prints every failed check and exits 1 on any failure.
 - `case/`:
   - `0/`, `constant/` and `system/`;
   - `controlDict` names the solver in `application`;
-  - `decomposeParDict` is optional. A simple one is created when it is absent, and one that is present must match the number of ranks.
+  - `decomposeParDict` is optional. One with method `scotch` is created when it is absent, and one that is present must match the number of ranks.
 - `post.py`:
   - it is called as `python post.py <case_dir> <out.json>`, with the work directory as `cwd` and `cfdagent` importable;
   - it writes the asked quantities, keyed exactly by the names in backticks in the task text;
@@ -276,7 +280,7 @@ It prints every failed check and exits 1 on any failure.
   - `expected_bbox`: six numbers, checked against the STEP to 1e-3 and against the mesh to 1e-2 of each extent. The numbers are taken as written, with no unit conversion.
   - `time_dependence`: `"steady"` or `"transient"`.
   - `periodic_outputs`: true or false.
-  - optional `dimensionality`: `"2D"`, `"axisymmetric"` or `"3D"`. It must agree with the manifest.
+  - optional `dimensionality`: `"2D"`, `"axisymmetric"` or `"3D"`, **default `"2D"`**. It should agree with the manifest's; nothing checks this, and the convergence gate uses the fixture's value.
 
 **Run-time rules the blind README states in general terms.** The pipeline agents were told these in `prompts/case_setup.md`, so the two arms start from the same rules. No solution content is given.
 - **Solvers and dictionaries.**
@@ -289,14 +293,15 @@ It prints every failed check and exits 1 on any failure.
   - aspect ratio 1000.
 - **Convergence gate, steady.**
   - Either `residualControl` was met, or the final initial residuals are at most 1e-4 and every monitored time history changes by less than 1e-3 (relative, peak to peak) over the last 10 % of the run.
-  - At least one monitor function object.
+  - In the second case (no `residualControl` stop), at least one monitor function object.
+  - A `residualControl` stop passes at any tolerance, and a transient case without periodic outputs is not checked. The session's own monitors carry that burden.
 - **Convergence gate, periodic.**
   - A `forceCoeffs` history written at least 20 times per period;
   - at least 10 periods in the second half of the record;
   - mean and amplitude changing by less than 2 %.
 - **Solver limit.** 60 minutes, a hard kill.
 - **Parallel runs.** Only the latest time is reconstructed. `processor*` directories come back only for a failed run, and only the latest time.
-- **Hardware.** 4 vCPUs (2 physical cores), 16 GB of memory, and the throughput measured in the Task 2 smoke test (cells × steps per second).
+- **Hardware.** 4 vCPUs (2 physical cores), 16 GB of memory, and the throughput measured in the Task 2 smoke test (cells × steps per second, with solver and rank count only).
 - **Where the contracts are written.** The authoritative contracts are the docstrings in the runner:
   - `cfdagent.manifest`, `cfdagent.quantities`;
   - `cfdagent.tools.geometry`, `.mesh`, `.gmsh_helpers`, `.foam`, `.convergence`, `.post`, `.foam_results`.
@@ -353,7 +358,7 @@ A blind set-up may be finer or slower:
 | Case | Computations | VM time | Cost |
 |---|---|---|---|
 | Expected | about 14 (two per task), 15 min solver on average | about 6 h | about $1.30 |
-| Upper bound | 21, each at the 60 min solver limit | about 24.5 h, but the guard stops at 20 h | at most about $4.20 |
+| Upper bound | 21, each at the 60 min solver limit | about 24.5 h, but the guard stops at 19 h | at most about $4.00 |
 | Task 2 smoke test | 1 hand-written cavity | about 0.3 h | about $0.07 |
 
 **How the budget guard counts.**
@@ -364,7 +369,7 @@ A blind set-up may be finer or slower:
 **Storage.** A few cents for typical results. In the worst case, 21 attempts at the 2 GB packed limit are about 42 GB, about $0.80 a month while they are kept.
 
 **Other costs.**
-- Everything stays inside the $5 envelope (D2).
+- Worst case: about $4.00 of VM time, $0.07 for the smoke test and at most about $0.80 of storage in the first month, about $4.90 in all, inside the $5 envelope (D2). After Task 6, the result blobs of attempts that were not declared move to the cool tier.
 - The Claude Code usage of the blind sessions is not an Azure cost.
 - The fixed cost of the kept environment (about $8.6 a month, the owner's decision D9 of M3) continues and is reported separately.
 
@@ -431,15 +436,16 @@ A blind set-up may be finer or slower:
 
 **Interfaces:**
 - Produces:
-  - `calibrate(fixture_dir, benchmark_id: str | None, *, ..., until: Literal["mesh"] | None = None) -> CalibrationResult`.
+  - `calibrate(fixture_dir, benchmark_id: str | None, *, ..., until: Literal["mesh", "trial"] | None = None) -> CalibrationResult`.
     - `benchmark_id=None` is compute-only: the registry is never loaded, every step runs, and `score` is never called.
     - `until="mesh"` stops after the mesh gate. The gate settings are still validated when `gate=True`.
+    - `until="trial"` runs to the mesh gate, copies `case/`, reads the solver from `controlDict` and calls `cfdagent.tools.foam.trial_run(case_dir, solver, steps=3)`; it never calls `run_solver` or `post.py`.
   - `CalibrationResult.scored: bool`, False in compute-only mode.
   - `score_quantities(quantities_path: Path, benchmark_id: str, *, repo_root: Path = REPO_ROOT, allow_generality: bool = False) -> CalibrationResult`, with the criteria filled and no run data.
   - The CLI:
     - `fixture_dir` is optional;
     - `--benchmark` is optional;
-    - `--until mesh` (with no `--benchmark`);
+    - `--until mesh|trial` (with no `--benchmark`);
     - `--score QUANTITIES_JSON` needs `--benchmark` and excludes `fixture_dir`.
   - Exit codes:
     - compute-only: 0 when every step succeeded and the gate (if asked) passed;
@@ -468,10 +474,20 @@ def test_a_tool_exception_is_a_failed_step_not_a_traceback(fixture_dir, fake_ste
 def test_until_mesh_stops_after_the_mesh_gate(fixture_dir, fake_steps):
     run_calibration.calibrate(fixture_dir, None, until="mesh")
     assert fake_steps.solver_calls == 0 and fake_steps.post_calls == 0
+def test_until_trial_runs_trial_run_on_the_copied_case(fixture_dir, fake_steps):
+    run_calibration.calibrate(fixture_dir, None, until="trial")
+    assert fake_steps.trial_calls == [("case", "simpleFoam", 3)]
+    assert fake_steps.solver_calls == 0 and fake_steps.post_calls == 0
 def test_until_mesh_with_gate_validates_the_gate_entries(tmp_path, capsys):
     # fixture.json without time_dependence -> exit 2 before any step runs
 def test_until_rejects_a_benchmark(fixture_dir, capsys):
     assert run_calibration.main([str(fixture_dir), "--until", "mesh", "--benchmark", "cavity-re100"]) == 2
+def test_compute_only_never_imports_cfdagent_bench(fixture_dir, fake_steps):
+    sys.modules.pop("cfdagent.bench.scoring", None)
+    run_calibration.calibrate(fixture_dir, None)
+    assert "cfdagent.bench.scoring" not in sys.modules
+def test_the_docstring_names_no_fixture_path():
+    assert "tests/fixtures" not in run_calibration.__doc__
 def test_score_only_scores_a_quantities_file(tmp_path, registry_with_one_profile): ...
 def test_score_only_prints_the_file_hash(tmp_path, registry_with_one_profile, capsys):
     run_calibration.main(["--score", str(q), "--benchmark", "demo"])
@@ -492,11 +508,12 @@ The existing tests stay unchanged and green: with `--benchmark` the behaviour is
   - Wrap the step calls so the listed exceptions become `_StepFailed`.
   - `score_quantities` reuses `_criterion_rows`.
   - `format_report` prints `result: not scored (compute only)` and, for score-only, the file path and SHA-256.
-  - Update the module docstring: the three modes, and that compute-only never opens `benchmarks/`.
+  - Update the module docstring: the modes, and that compute-only never opens `benchmarks/`. Usage examples use a neutral `<fixture_dir>`; no path under `tests/fixtures/` appears.
+  - Move `from cfdagent.bench.scoring import score` from the top of `_run_steps` into the scoring branch, so compute-only, mesh-only and trial never import `cfdagent.bench`.
 - [ ] **Step 4: Run them and expect PASS**, then run `uv run pytest` and lint.
 - [ ] **Step 5: Check in the image.**
-  - Run: `MSYS_NO_PATHCONV=1 docker run --rm -v "$PWD:/work" -w /work cfdagent:dev python scripts/run_calibration.py tests/fixtures/handwritten/cavity_re100 --gate --keep /tmp/k`.
-  - Expected: exit 0, `result: not scored`, and `quantities.json` in `/tmp/k`.
+  - Run, in one container: `python scripts/run_calibration.py tests/fixtures/handwritten/cavity_re100 --gate --keep /tmp/k && test -f /tmp/k/quantities.json && echo QUANTITIES_OK` (through `bash -c` in `cfdagent:dev`, repository mounted at `/work`).
+  - Expected: exit 0, `result: not scored`, and `QUANTITIES_OK`.
 - [ ] **Step 6: Standard close.** Branch `feat/m4-calibration-modes`; commit `feat: compute-only, mesh-only and score-only modes of run_calibration`.
 
 ### Task 2: The blind route: storage, helper, VM script, blind README `[cfd]` `[infra]`
@@ -532,7 +549,9 @@ The existing tests stay unchanged and green: with `--benchmark` the behaviour is
   - `test_status_reports_a_stale_start`;
   - `test_fetch_reports_too_large`;
   - `test_fetch_deallocates_only_when_nothing_runs`;
-  - `test_local_mounts_only_the_attempt_and_the_runner`: the `docker run` arguments have `--network none` and exactly those two mounts;
+  - `test_local_mounts_only_the_attempt_and_the_runner`: the `docker run` arguments have `--network none` and exactly those two mounts, the runner `:ro`;
+  - `test_local_passes_gate_and_until`;
+  - `test_submit_refuses_a_fixture_that_fails_validation`: an invalid `fixture.json` never reaches the VM, so it uses no computation;
   - `test_post_reruns_post_py_and_logs_the_hash`;
   - `test_no_command_names_the_runs_container`.
   
@@ -541,12 +560,14 @@ The existing tests stay unchanged and green: with `--benchmark` the behaviour is
   - `test_preflight_fails_on_an_extra_file`;
   - `test_preflight_fails_on_a_hash_mismatch` (a task, a note, a tool, the README, the settings, the runner);
   - `test_preflight_fails_on_a_forbidden_string`;
+  - `test_preflight_fails_on_a_forbidden_string_in_the_runner`;
+  - `test_preflight_fails_on_a_settings_local_file`;
   - `test_preflight_fails_on_a_parent_claude_md`.
 - [ ] **Step 2: Run them and expect FAIL.**
 - [ ] **Step 3: Implement.**
   - Write `m4.py`, `preflight.py`, `m4_blob.py`, `m4_compute.sh` and `install_vm.sh` as described in "Azure route".
   - `install_vm.sh` runs `git -C /opt/cfdagent-src fetch` before `git archive <commit>`, because the VM checkout is at `v0.3.0`.
-  - Check that the compute path imports nothing from `cfdagent.prompts` or `cfdagent.agents`. If it imports nothing, drop both from the runner export; if it does, keep them and the README forbids reading them.
+  - Build the laptop runner export from an import trace of the compute, mesh-only and trial paths (for example `sys.modules` after a run in the image). Export only those modules; the B6 scan of the runner must pass. The VM runner may hold all of `src/`, because the blind session never reads the VM.
 - [ ] **Step 4: Write `scripts/m4/blind/README.md`.** It covers:
   - what the session is: a CFD engineer working from a task text;
   - the fixture format and the run-time rules of "Interface", in general terms;
@@ -566,7 +587,7 @@ The existing tests stay unchanged and green: with `--benchmark` the behaviour is
 - [ ] **Step 7: Smoke test.**
   - Run the hand-written `cavity_re100` through `submit`, `status` and `fetch` under the task id `smoke-cavity`, from a scratch folder.
   - Expected: state `finished`, exit 0, `quantities.json` in the result, its SHA-256 in `status.json`, and `result: not scored` in `report.txt`.
-  - Record the throughput (cells × steps per second) for the README.
+  - Record the throughput (cells × steps per second) at 1 and at 4 ranks. The README gives only that figure with its solver and rank count, and says that it varies with the pressure-solver iterations. It names neither the smoke case nor its mesh size, which are calibration content.
   - While the container runs, check `sudo cfdagent-idle-shutdown --daily --dry-run`: expected "deferred".
   - Delete the smoke blobs and the smoke output on the VM, then deallocate.
 - [ ] **Step 8: Standard close,** with `cfd-reviewer` on the blind README and the rules. Branch `feat/m4-blind-route`; commit `feat: blind compute route for the M4 Claude Code arm`. Give the measured timings in the PR.
@@ -611,9 +632,9 @@ The existing tests stay unchanged and green: with `--benchmark` the behaviour is
 Each blind session follows the blind README only. Per task:
 - [ ] Read `README.md` and `tasks/<id>/task.md`. Plan the case, and write the a-priori estimates.
 - [ ] Write the fixture in `work/<id>/attempt-1/fixture/`. Check it with `m4.py local ... --until mesh` and `--until trial`.
-- [ ] `submit`; wait (`status`); `fetch`; analyse; write `analysis.md` and plots; fill `ATTEMPTS.md` with the decision; only then make any comparison with an external value; `archive`.
+- [ ] `submit`; wait (`status`); `fetch`; analyse; write `analysis.md` and plots; fill `ATTEMPTS.md` with the decision; `archive`. No comparison with an external value yet.
 - [ ] Only if a B5.4 reason holds and fewer than three computations were used: change the case in `attempt-<n+1>/` and repeat.
-- [ ] Declare the result attempt and the assessment; `archive`; end the session. The session is never resumed.
+- [ ] Declare the result attempt and the assessment. Only then, if at all, write `comparison.md`. `archive`; end the session. The session is never resumed.
 
 Between sessions, the coordinating session reruns the pre-flight check (Task 3 Step 2).
 
@@ -631,7 +652,7 @@ Between sessions, the coordinating session reruns the pre-flight check (Task 3 S
     - `github`, `http`, `validation`;
     - literature values or author names cited in reasoning.
   - List every tutorial file read.
-  - Check that every B5.5 comparison comes after the decision of its attempt.
+  - Check that every comparison with an external value comes after the task's declaration.
   - List every owner message and prompt approval (B7).
   - Decide per hit whether it is a leak (a forbidden source was read) or only a mention. A leak is reported with that task's result; it does not change the result.
 - [ ] **Step 3: Reconcile.**
@@ -652,7 +673,8 @@ Between sessions, the coordinating session reruns the pre-flight check (Task 3 S
   - `cfd-reviewer` reads `post.py`, `fixture.json` and the case set-up of every declared attempt **before any Scorer number exists**.
   - It states:
     - whether the reported quantities come from the solution files, with no hard-coded or analytic values;
-    - whether `fixture.json` classifies the regime correctly (for example, the gate not bypassed by declaring a periodic flow aperiodic).
+    - whether `fixture.json` classifies the regime correctly (for example, the gate not bypassed by declaring a periodic flow aperiodic), its `dimensionality` agrees with the manifest, and the `residualControl` tolerances are reasonable;
+    - whether `geometry.py`, `mesh.py` and `post.py` ran no solver or flow computation.
   - Findings are reported; nothing is changed.
 - [ ] **Step 2: Lift the deny rule.** The owner lifts the Read deny rule on `benchmarks/generality/**`; the session confirms it can read a generality `benchmark.toml`.
 - [ ] **Step 3: Score.**

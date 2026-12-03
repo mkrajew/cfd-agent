@@ -15,7 +15,7 @@ Design 12 planned M4 as the report.
 
 1. **New milestone M4: a Claude Code arm.** For the seven tasks of M3 (the development benchmarks `cavity-re100`, `cavity-re1000`, `pipe-re500`, `cylinder-re20`, `cylinder-re100` and the generality tasks `step-re100`, `flat-plate-re1e5`), Claude Code itself acts as the CFD engineer: it writes the geometry, the mesh and the solver set-up on the laptop, sends the case to the project VM to be computed, downloads the results and analyses them on the laptop. It uses the same toolchain as the pipeline (the image of `v0.3.0`) and the same fixture format as the hand-written calibrations, so that the same deterministic Scorer judges the results. The report becomes **M5**, with the process of design 11 unchanged.
 2. **Blind.** The work is done by a fresh Claude Code session that has never seen reference data, acceptance criteria, calibration solutions, journals or earlier results; it works from the task texts only, in a folder outside the repository. The deterministic Scorer compares its results with the references only after the session has finished. The blind session never sees a Scorer result.
-3. **Fixes on physical grounds only, at most three computations per task.** The blind session may change its case and compute again only for a physical reason it states (residuals, mass or momentum balance, mesh quality, physical plausibility, a convergence gate it can run itself), never by comparison with published values. Every computation sent to the VM counts, failed ones included. Every attempt and its reason is recorded. The session declares one attempt per task as its result. Nothing is changed after the Scorer has run.
+3. **Fixes on physical grounds only, at most three computations per task.** The blind session may change its case and compute again only for a physical reason it states (residuals, mass or momentum balance, mesh quality, physical plausibility, the deterministic convergence gate that runs with every computation), never by comparison with published values. Every computation that started on the VM counts, failed ones included. A submission that failed before it started, for example in the upload, does not count; the plan states this reading of the owner's rule for approval at G1. Every attempt and its reason is recorded. The session declares one attempt per task as its result. Nothing is changed after the Scorer has run.
 4. **Protocol, interface and route** are those of the M4 plan: a blind folder outside the repository that holds only the task texts, a README of the interface, the general knowledge notes, the attempt log, the backstop settings, the helper and its configuration, and the session's own work; a pre-flight check of that folder before and after each session; the owner sends only the start text and one fixed reply; compute on the VM in the image `ghcr.io/mkrajew/cfd-agent:sha-0c6b2e8` without the Scorer, through a script installed on the VM by the coordinating session; a transcript audit before scoring; scoring of the declared attempt's `quantities.json` by the coordinating session, with the deny rule on `benchmarks/generality/**` lifted and restored by the owner.
 
 ## Consequences and limits
@@ -31,7 +31,11 @@ Design 12 planned M4 as the report.
 - **The notes and earlier work carry experience.** Some knowledge notes contain experience from debugging the development tasks (phrased as general rules), and each blind session may read the work of the tasks done before it, so the generality sessions could read the development work. The report says so.
 - **Hand-written calibrations are not evidence for this arm.** They stay calibration, and the blind session never sees them.
 - **Cost.** VM time only (about $0.21 per hour while running) and cents of storage, in an M4 envelope proposed in the plan (at most $5, from the unused part of the M3 envelope). Claude Code usage is outside the Azure budget.
-- **The frozen pipeline is untouched.** `src/` stays at `v0.3.0`. M4 changes only scripts and storage used by this arm: compute-only, mesh-only and score-only modes of `scripts/run_calibration.py`, a helper and a VM script in `scripts/m4/`, and one blob container with its role assignments in `infra/`.
+- **The frozen pipeline is untouched.** `src/` stays at `v0.3.0`. M4 changes only the scripts and storage used by this arm:
+  - compute-only, mesh-only, trial and score-only modes of `scripts/run_calibration.py`;
+  - in `scripts/m4/`: the laptop helper, the VM script and its installer, the blob helper, the pre-flight check, and the blind README, attempt-log template and settings template;
+  - in `infra/`: one blob container with its role assignments;
+  - the milestone names in `scripts/github-setup.sh`.
 
 ## Alternatives considered
 
@@ -44,5 +48,5 @@ Design 12 planned M4 as the report.
 ## Changes to the design document (applied with this ADR)
 
 - Section 12, table: new row **M4 Claude Code blind arm** (ADR-0011); the row "M4 Report" becomes "M5 Report".
-- Section 12, a line under the table: "Amended by ADR-0011 (2026-12-02): M4 is the Claude Code blind arm; the report moved from M4 to M5."
-- Section 14.2: a note on the proposed M4 envelope (VM time and storage, at most $5), as for the earlier changes.
+- Section 12, a line under the table: "Amended by ADR-0011 (owner decisions 1-3 of 2026-12-02; details pending the owner's approval of the M4 plan): M4 is the Claude Code blind arm; the report moved from M4 to M5."
+- Section 14.2: a table row "M4 Claude Code blind arm: ≤ $5 proposed, out of the unused M3 envelope", and a note on its source, as for the earlier changes.
