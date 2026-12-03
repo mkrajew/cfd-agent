@@ -449,6 +449,8 @@ class FakeSteps:
         self.trial_calls = []
         self.gate_calls = 0
         self.raises = {}
+        self.post_writes = True  # False: post.py exits 0 without writing quantities.json
+        self.gate_passes = True
 
     def raise_in(self, name, exc):
         self.raises[name] = exc
@@ -501,12 +503,14 @@ def fake_steps(monkeypatch):
     def run_tool(argv, cwd, log_path, **kwargs):
         fake.check("post.py")
         fake.post_calls += 1
-        Path(argv[-1]).write_text(json.dumps({"q": 0.5}), encoding="utf-8")
+        if fake.post_writes:
+            Path(argv[-1]).write_text(json.dumps({"q": 0.5}), encoding="utf-8")
         return _tool()
 
     def check_convergence(*args, **kwargs):
         fake.gate_calls += 1
-        return SimpleNamespace(ok=True, errors=[], data={})
+        errors = [] if fake.gate_passes else ["steady state not reached"]
+        return SimpleNamespace(ok=fake.gate_passes, errors=errors, data={})
 
     patches = {
         (cfdagent.tools.geometry, "run_geometry_script"): tool("run_geometry_script", _tool()),
@@ -580,6 +584,8 @@ def test_compute_only_exit_code_is_one_when_the_gate_fails(full_fixture_dir, fak
         ("run_solver", "ToolFailure"),
         ("trial_run", "AgentInputError"),
         ("run_geometry_script", "ValueError"),
+        ("trial_run", "ToolNotAllowed"),
+        ("run_solver", "ToolNotAllowed"),
     ],
 )
 def test_a_tool_exception_is_a_failed_step_not_a_traceback(
@@ -588,6 +594,7 @@ def test_a_tool_exception_is_a_failed_step_not_a_traceback(
     from cfdagent.errors import AgentInputError, ToolFailure
     from cfdagent.manifest import ManifestError
     from cfdagent.tools.polymesh import MeshError
+    from cfdagent.tools.process import ToolNotAllowed
 
     kinds = {
         "ManifestError": ManifestError,
@@ -595,11 +602,68 @@ def test_a_tool_exception_is_a_failed_step_not_a_traceback(
         "ToolFailure": ToolFailure,
         "AgentInputError": AgentInputError,
         "ValueError": ValueError,
+        "ToolNotAllowed": ToolNotAllowed,
     }
     fake_steps.raise_in(name, kinds[exc_name]("no face for patch"))
     until = "trial" if name == "trial_run" else None
     outcome = rc.calibrate(full_fixture_dir, None, until=until)
     assert "no face for patch" in outcome.failure
+
+
+def test_compute_only_fails_when_post_writes_no_quantities(full_fixture_dir, fake_steps):
+    fake_steps.post_writes = False
+    outcome = rc.calibrate(full_fixture_dir, None)
+    assert outcome.failure is not None and outcome.failure.startswith("post.py")
+    assert "quantities.json" in outcome.failure
+    assert rc.steps.main([str(full_fixture_dir)]) == 1
+
+
+def test_a_stale_quantities_file_in_a_kept_directory_never_counts(
+    full_fixture_dir, tmp_path, fake_steps
+):
+    kept = tmp_path / "kept"
+    kept.mkdir()
+    (kept / "quantities.json").write_text(json.dumps({"q": 0.1}), encoding="utf-8")
+    fake_steps.post_writes = False
+    outcome = rc.calibrate(full_fixture_dir, None, keep_dir=kept)
+    assert outcome.failure is not None and not (kept / "quantities.json").exists()
+
+
+def test_a_case_without_a_control_dict_is_a_failed_step(full_fixture_dir, fake_steps):
+    (full_fixture_dir / "case" / "system" / "controlDict").unlink()
+    outcome = rc.calibrate(full_fixture_dir, None, until="trial")
+    assert "controlDict" in outcome.failure and fake_steps.trial_calls == []
+
+
+def test_the_scored_path_still_scores_after_the_steps(full_fixture_dir, tmp_path, fake_steps):
+    root = registry_root(tmp_path / "repo")
+    outcome = rc.calibrate(full_fixture_dir, "demo", repo_root=root, gate=True)
+    assert outcome.scored is True and outcome.failure is None
+    assert [c["quantity"] for c in outcome.criteria] == ["u", "q"]
+    assert outcome.passed is False  # the fake post.py writes no profile "u"
+    assert outcome.gate is not None and outcome.gate["ok"] is True
+
+
+def test_calibration_steps_cli_exit_code_is_one_when_the_gate_fails(
+    full_fixture_dir, fake_steps, capsys
+):
+    fake_steps.gate_passes = False
+    assert rc.steps.main([str(full_fixture_dir), "--gate"]) == 1
+    assert "convergence gate: FAIL" in capsys.readouterr().out
+
+
+def test_calibration_steps_cli_until_mesh_checks_the_gate_entries(tmp_path, fake_steps, capsys):
+    bare = full_fixture(tmp_path / "fixture")  # no time_dependence, no periodic_outputs
+    assert rc.steps.main([str(bare), "--until", "mesh", "--gate"]) == 2
+    assert "time_dependence" in capsys.readouterr().err
+    assert fake_steps.post_calls == 0
+
+
+def test_calibration_steps_cli_until_trial_runs_only_the_trial(full_fixture_dir, fake_steps):
+    assert rc.steps.main([str(full_fixture_dir), "--until", "trial", "--gate"]) == 0
+    assert fake_steps.trial_calls == [("case", "simpleFoam", 3)]
+    assert fake_steps.solver_calls == 0 and fake_steps.post_calls == 0
+    assert fake_steps.gate_calls == 0
 
 
 def test_until_mesh_stops_after_the_mesh_gate(full_fixture_dir, fake_steps):

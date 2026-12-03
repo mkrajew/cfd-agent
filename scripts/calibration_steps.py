@@ -197,8 +197,9 @@ def _tool_exceptions() -> tuple[type[BaseException], ...]:
     from cfdagent.errors import AgentInputError, ToolFailure
     from cfdagent.manifest import ManifestError
     from cfdagent.tools.polymesh import MeshError
+    from cfdagent.tools.process import ToolNotAllowed  # a solver outside the allow-list
 
-    return (ValueError, MeshError, ManifestError, ToolFailure, AgentInputError)
+    return (ValueError, MeshError, ManifestError, ToolFailure, AgentInputError, ToolNotAllowed)
 
 
 def _call(step: str, function: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
@@ -265,7 +266,11 @@ def run_steps(
         return None
 
     shutil.copytree(fixture_dir / "case", case_dir, dirs_exist_ok=True)
-    result.solver = solver_name((case_dir / CONTROL_DICT).read_text(encoding="utf-8"))
+    try:
+        control_dict = (case_dir / CONTROL_DICT).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise StepFailed(f"case: cannot read {CONTROL_DICT} ({exc})") from exc
+    result.solver = solver_name(control_dict)
     if until == "trial":
         trial = _call("trial run", foam.trial_run, case_dir, result.solver, steps=TRIAL_STEPS)
         if not trial.ok:
@@ -304,6 +309,7 @@ def run_steps(
         result.gate = {"ok": gated.ok, "errors": list(gated.errors), "report": gated.data}
 
     quantities_path = workdir / QUANTITIES_FILE
+    quantities_path.unlink(missing_ok=True)  # a file from an earlier run in a kept directory
     post = _call(
         "post.py",
         process.run_tool,
@@ -312,6 +318,7 @@ def run_steps(
         log_path=workdir / "post.log",
     )
     _require(post.ok, "post.py", post.tail)
+    _require(quantities_path.is_file(), "post.py", f"exited cleanly but wrote no {QUANTITIES_FILE}")
     result.sample_times = sample_times(case_dir)
     return quantities_path
 
