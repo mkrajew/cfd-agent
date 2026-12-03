@@ -5,6 +5,20 @@ Usage, inside the Docker image (from the repository root, bind-mounted at /work)
     python scripts/run_calibration.py tests/fixtures/handwritten/cavity_re1000 \\
         --benchmark cavity-re1000 [--n-procs N] [--keep DIR] [--gate] [--allow-generality]
 
+Two more modes (M4 plan, Task 1):
+
+    python scripts/run_calibration.py <fixture_dir> [--until mesh|trial] [--n-procs N] \\
+        [--keep DIR] [--gate]
+    python scripts/run_calibration.py --score QUANTITIES_JSON --benchmark <id> [--allow-generality]
+
+Without ``--benchmark`` the run is compute-only: the steps of ``scripts/calibration_steps.py`` run
+unscored, the benchmark registry is never loaded and ``cfdagent.bench`` is never imported;
+``quantities.json`` stays in the work directory (kept with ``--keep``) and the report says
+"not scored". ``--until mesh`` stops after the mesh gate, ``--until trial`` after a three-step
+serial trial run of the copied case; both are compute-only. ``--score`` scores an existing
+``quantities.json`` against a benchmark without computing anything; the report names the file and
+its SHA-256.
+
 A benchmark of the generality set is known only with ``--allow-generality`` (design 9.1): without
 it the set is not even opened.
 
@@ -33,20 +47,17 @@ error (``at``). It also gives cells, solver, the end time or iteration count, wh
 Exit status: 0 only if every step succeeded, every criterion passed and (with ``--gate``) the
 convergence gate passed; 1 otherwise; 2 for a usage error (missing fixture directory or
 ``fixture.json``, unknown benchmark, ``--gate`` without the plan entries in ``fixture.json``).
+Compute-only: 0 when every step succeeded and (with ``--gate``) the gate passed. Score-only: 0
+when every criterion passed; 1 when one failed or the file is unusable (with the reason).
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
-import math
-import os
-import re
-import shutil
 import sys
-import tempfile
-import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -56,69 +67,39 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 # Import the cfdagent checked out next to this script, not a copy installed in the image (which is
 # stale when the image was not rebuilt); pytest does the same through ``pythonpath = ["src"]``.
 sys.path.insert(0, str(REPO_ROOT / "src"))
-SAMPLING_NAME = "postProcessing"
-SOLVER_TIMEOUT_S = 3600.0  # a steady run takes minutes; a hang must not stall the caller
-CONTROL_DICT = Path("system") / "controlDict"
+_SCRIPTS = str(Path(__file__).resolve().parent)
+if _SCRIPTS not in sys.path:
+    sys.path.append(_SCRIPTS)  # appended: the checked-out src/ stays first
 
-_APPLICATION_RE = re.compile(r"^\s*application\s+(\w+)\s*;", re.MULTILINE)
+import calibration_steps as steps  # noqa: E402  (needs the path set above)
+
+CalibrationUsageError = steps.CalibrationUsageError
+_StepFailed = steps.StepFailed
+solver_name = steps.solver_name
+_fixture_settings = steps.fixture_settings
+_gate_settings = steps.gate_settings
+_fmt = steps.fmt
+_gate_lines = steps.gate_lines
 
 
-class CalibrationUsageError(Exception):
-    """The command line or the fixture directory is unusable (exit status 2)."""
-
-
-class _StepFailed(Exception):
-    """A pipeline step failed; the message names the step and carries the log tail."""
-
-
-@dataclass
-class CalibrationResult:
-    """The outcome of one calibration run.
+@dataclass(kw_only=True)
+class CalibrationResult(steps.RunResult):
+    """The outcome of one calibration run, or of scoring a ``quantities.json`` (``--score``).
 
     ``criteria``: one dict per criterion with ``quantity``, ``passed``, ``error``, ``threshold``,
     ``reason`` and, when they could be found, ``at`` / ``value`` / ``reference`` (position of the
     largest error of a profile with the simulated and the reference value there). ``failure`` is
-    set when a step did not succeed; then ``criteria`` is empty and ``passed`` is False.
+    set when a step did not succeed (or the scored file is unusable); then ``criteria`` is empty
+    and ``passed`` is False. ``scored`` is False for a compute-only run (no benchmark): then
+    ``criteria`` is empty and ``passed`` means nothing. ``quantities_file`` and
+    ``quantities_sha256`` are set by score-only mode, which has no run data.
     """
 
-    passed: bool
-    criteria: list[dict[str, Any]]
-    wall_seconds: float
-    failure: str | None = None
-    workdir: Path | None = None
-    n_cells: int | None = None
-    solver: str | None = None
-    case_end_time: float | None = None
-    end_time: float | None = None
-    converged_at: float | None = None
-    solver_wall_seconds: float | None = None
-    final_residuals: dict[str, float] = field(default_factory=dict)
-    last_initial_residuals: dict[str, float] = field(default_factory=dict)
-    sample_times: dict[str, float] = field(default_factory=dict)
-    gate: dict[str, Any] | None = None  # the convergence gate (``--gate``): ok, errors, report
-
-    @property
-    def gate_ok(self) -> bool:
-        """True when no gate was asked for or the convergence gate passed."""
-        return self.gate is None or bool(self.gate.get("ok"))
-
-    @property
-    def ended_by_residual_control(self) -> bool:
-        """True when the steady solver announced convergence before the iteration cap."""
-        return (
-            self.converged_at is not None
-            and self.case_end_time is not None
-            and self.converged_at < self.case_end_time
-        )
-
-
-def solver_name(control_dict_text: str) -> str:
-    """The ``application`` entry of a controlDict text (the first one that is not commented)."""
-    text = re.sub(r"//.*", "", control_dict_text)
-    match = _APPLICATION_RE.search(text)
-    if match is None:
-        raise CalibrationUsageError(f"no 'application' entry in the case {CONTROL_DICT}")
-    return match.group(1)
+    passed: bool = False
+    criteria: list[dict[str, Any]] = field(default_factory=list)
+    scored: bool = True
+    quantities_file: Path | None = None
+    quantities_sha256: str | None = None
 
 
 def _read_reference(path: Path) -> tuple[list[float], list[float]]:
@@ -178,60 +159,10 @@ def _criterion_rows(benchmark, score_result, quantities) -> list[dict[str, Any]]
     return rows
 
 
-def _fixture_settings(fixture_dir: Path) -> tuple[float, ...]:
-    """The expected bounding box from ``fixture.json``; usage errors for anything unusable."""
-    path = fixture_dir / "fixture.json"
-    if not path.is_file():
-        raise CalibrationUsageError(f"{path} is missing (needs {{'expected_bbox': [6 numbers]}})")
-    try:
-        bbox = json.loads(path.read_text(encoding="utf-8"))["expected_bbox"]
-        values = tuple(float(v) for v in bbox)
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        raise CalibrationUsageError(f"{path}: cannot read 'expected_bbox' ({exc})") from exc
-    if len(values) != 6 or not all(math.isfinite(v) for v in values):
-        raise CalibrationUsageError(
-            f"{path}: 'expected_bbox' must be 6 finite numbers [xmin, ymin, zmin, xmax, ymax, zmax]"
-        )
-    return values
-
-
-def _gate_settings(fixture_dir: Path) -> tuple[str, bool, str]:
-    """``(time_dependence, periodic_outputs, dimensionality)`` from ``fixture.json``: what the
-    Planner would put in the CaseSpec for this benchmark. The first two are required (a usage error
-    otherwise); ``dimensionality`` defaults to ``"2D"``."""
-    path = fixture_dir / "fixture.json"
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise CalibrationUsageError(f"{path}: cannot read the plan entries ({exc})") from exc
-    dependence = data.get("time_dependence") if isinstance(data, dict) else None
-    periodic = data.get("periodic_outputs") if isinstance(data, dict) else None
-    if dependence not in ("steady", "transient"):
-        raise CalibrationUsageError(
-            f'{path}: --gate needs \'time_dependence\' ("steady" or "transient"), got '
-            f"{dependence!r}"
-        )
-    if not isinstance(periodic, bool):
-        raise CalibrationUsageError(
-            f"{path}: --gate needs 'periodic_outputs' (true or false), got {periodic!r}"
-        )
-    dimensionality = data.get("dimensionality", "2D")
-    if dimensionality not in ("2D", "axisymmetric", "3D"):
-        raise CalibrationUsageError(
-            f'{path}: \'dimensionality\' must be "2D", "axisymmetric" or "3D", '
-            f"got {dimensionality!r}"
-        )
-    return dependence, periodic, dimensionality
-
-
-def _check_inputs(
-    fixture_dir: Path, benchmark_id: str, repo_root: Path, allow_generality: bool = False
-):
-    """Validate the arguments; return ``(benchmark, expected_bbox)``."""
+def _load_benchmark(benchmark_id: str, repo_root: Path, allow_generality: bool = False):
+    """The benchmark ``benchmark_id`` from the registry; usage errors for an unknown id."""
     from cfdagent.bench.registry import RegistryError, load_registry
 
-    if not fixture_dir.is_dir():
-        raise CalibrationUsageError(f"{fixture_dir} is not a directory")
     try:
         registry = load_registry(repo_root / "benchmarks", include_generality=allow_generality)
     except RegistryError as exc:
@@ -242,32 +173,41 @@ def _check_inputs(
         raise CalibrationUsageError(
             f"unknown benchmark {benchmark_id!r}; known: {', '.join(known)}"
         )
-    bbox = _fixture_settings(fixture_dir)
-    for name in ("geometry.py", "mesh.py", "post.py"):
-        if not (fixture_dir / name).is_file():
-            raise CalibrationUsageError(f"{fixture_dir / name} is missing")
-    if not (fixture_dir / "case").is_dir():
-        raise CalibrationUsageError(f"{fixture_dir / 'case'} is missing")
-    return registry[benchmark_id], bbox
+    return registry[benchmark_id]
 
 
-def _require(ok: bool, step: str, detail: str) -> None:
-    if not ok:
-        raise _StepFailed(f"{step}: {detail}")
+def _check_inputs(
+    fixture_dir: Path, benchmark_id: str | None, repo_root: Path, allow_generality: bool = False
+):
+    """Validate the arguments; return ``(benchmark, expected_bbox)``.
+
+    Without a benchmark id (compute-only) the registry is never loaded and the benchmark is None.
+    """
+    if not fixture_dir.is_dir():
+        raise CalibrationUsageError(f"{fixture_dir} is not a directory")
+    benchmark = None
+    if benchmark_id is not None:
+        benchmark = _load_benchmark(benchmark_id, repo_root, allow_generality)
+    return benchmark, steps.check_fixture(fixture_dir)
 
 
-def _sample_times(case_dir: Path) -> dict[str, float]:
-    """Latest time directory of every function object under ``postProcessing``."""
-    from cfdagent.tools.post import PostProcessingError, latest_time_dir
+def _score_into(result: CalibrationResult, benchmark, quantities: dict) -> None:
+    from cfdagent.bench.scoring import score
 
-    times: dict[str, float] = {}
-    root = case_dir / SAMPLING_NAME
-    for directory in sorted(p for p in root.iterdir() if p.is_dir()) if root.is_dir() else []:
-        try:
-            times[directory.name] = float(latest_time_dir(directory).name)
-        except PostProcessingError:
-            continue
-    return times
+    scored = score(benchmark, quantities)
+    result.criteria = _criterion_rows(benchmark, scored, quantities)
+    result.passed = scored.passed
+
+
+def _parse_quantities(path: Path, data: bytes) -> dict:
+    """The JSON object in ``data`` (read from ``path``); ``_StepFailed`` if it is not one."""
+    try:
+        quantities = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise _StepFailed(f"{path}: not a JSON file ({exc})") from exc
+    if not isinstance(quantities, dict):
+        raise _StepFailed(f"{path}: must hold a JSON object, got {type(quantities).__name__}")
+    return quantities
 
 
 def _run_steps(
@@ -278,69 +218,25 @@ def _run_steps(
     n_procs: int,
     result: CalibrationResult,
     gate_settings: tuple[str, bool, str] | None = None,
+    until: steps.Until | None = None,
 ) -> None:
-    """The pipeline steps; fills ``result`` as it goes, raises ``_StepFailed`` on a failure."""
-    from cfdagent.bench.scoring import score
-    from cfdagent.manifest import MANIFEST_FILE_NAME, BoundaryManifest
-    from cfdagent.tools.foam import run_solver
-    from cfdagent.tools.geometry import check_geometry, run_geometry_script
-    from cfdagent.tools.mesh import apply_patch_types, check_mesh, convert_to_foam, run_mesh_script
-    from cfdagent.tools.process import run_tool
-
-    geometry = run_geometry_script(fixture_dir / "geometry.py", workdir)
-    _require(geometry.ok, "geometry script", geometry.tail)
-    gate = check_geometry(workdir, bbox)
-    _require(gate.ok, "geometry gate", "; ".join(gate.errors))
-
-    meshed = run_mesh_script(fixture_dir / "mesh.py", workdir)
-    _require(meshed.ok, "mesh script", meshed.tail)
-    case_dir = workdir / "case"
-    converted = convert_to_foam(workdir / "mesh.msh", case_dir)
-    _require(converted.ok, "gmshToFoam", converted.tail)
-    manifest = BoundaryManifest.from_file(workdir / MANIFEST_FILE_NAME)
-    apply_patch_types(case_dir, manifest)
-    mesh_gate = check_mesh(case_dir, manifest, bbox)
-    result.n_cells = getattr(mesh_gate.data, "n_cells", None)
-    _require(mesh_gate.ok, "mesh gate", "; ".join(mesh_gate.errors))
-
-    shutil.copytree(fixture_dir / "case", case_dir, dirs_exist_ok=True)
-    result.solver = solver_name((case_dir / CONTROL_DICT).read_text(encoding="utf-8"))
-    started = time.monotonic()
-    solved = run_solver(case_dir, result.solver, n_procs=n_procs, timeout_s=SOLVER_TIMEOUT_S)
-    result.solver_wall_seconds = time.monotonic() - started
-    summary = solved.summary
-    result.case_end_time = solved.case_end_time
-    result.end_time = summary.end_time
-    result.converged_at = summary.converged_at
-    result.final_residuals = dict(summary.final_residuals)
-    result.last_initial_residuals = dict(summary.initial_residuals)
-    _require(solved.ok, result.solver, solved.tool.tail)
-    if gate_settings is not None:
-        from cfdagent.tools.convergence import check_convergence
-
-        dependence, periodic, dimensionality = gate_settings
-        gated = check_convergence(
-            case_dir, result.solver, dependence, periodic, dimensionality=dimensionality
-        )
-        result.gate = {"ok": gated.ok, "errors": list(gated.errors), "report": gated.data}
-
-    quantities_path = workdir / "quantities.json"
-    post = run_tool(
-        ["python", str(fixture_dir / "post.py"), str(case_dir), str(quantities_path)],
-        cwd=workdir,
-        log_path=workdir / "post.log",
+    """The pipeline steps, then the Scorer when there is a benchmark; fills ``result``, raises
+    ``_StepFailed`` on a failure."""
+    quantities_path = steps.run_steps(
+        fixture_dir, bbox, workdir, n_procs, result, gate_settings, until
     )
-    _require(post.ok, "post.py", post.tail)
-    result.sample_times = _sample_times(case_dir)
-    quantities = json.loads(quantities_path.read_text(encoding="utf-8"))
-    scored = score(benchmark, quantities)
-    result.criteria = _criterion_rows(benchmark, scored, quantities)
-    result.passed = scored.passed
+    if benchmark is None or quantities_path is None:
+        return
+    try:
+        data = quantities_path.read_bytes()
+    except OSError as exc:
+        raise _StepFailed(f"post.py: cannot read {quantities_path} ({exc})") from exc
+    _score_into(result, benchmark, _parse_quantities(quantities_path, data))
 
 
 def calibrate(
     fixture_dir: Path,
-    benchmark_id: str,
+    benchmark_id: str | None,
     *,
     n_procs: int = 1,
     keep_dir: Path | None = None,
@@ -348,128 +244,145 @@ def calibrate(
     repo_root: Path = REPO_ROOT,
     gate: bool = False,
     allow_generality: bool = False,
+    until: steps.Until | None = None,
 ) -> CalibrationResult:
     """Run one hand-written solution and score it.
 
+    ``benchmark_id=None`` is compute-only: the registry is never loaded, every step runs, the
+    Scorer is never called and ``result.scored`` is False. ``until="mesh"`` stops after the mesh
+    gate, ``until="trial"`` after a three-step serial trial run of the copied case; both need
+    ``benchmark_id=None``.
+
     With ``gate`` the solved case is also judged by the convergence gate (``result.gate``); the
-    plan entries it needs come from ``fixture.json`` (``CalibrationUsageError`` if missing).
+    plan entries it needs come from ``fixture.json`` (``CalibrationUsageError`` if missing; with
+    ``until`` they are checked, but the gate does not run).
 
     The work happens in ``workdir`` if given (the caller owns it), else in ``keep_dir`` if given
     (kept), else in a temporary directory that is removed. A failing step does not raise: it gives
     a result with ``failure`` set. Raises ``CalibrationUsageError`` for unusable inputs.
     """
+    steps.check_until(until)
+    if until is not None and benchmark_id is not None:
+        raise CalibrationUsageError("--until runs the steps unscored; leave out --benchmark")
     fixture_dir = Path(fixture_dir).resolve()  # scripts run with another working directory
     benchmark, bbox = _check_inputs(fixture_dir, benchmark_id, Path(repo_root), allow_generality)
     gate_settings = _gate_settings(fixture_dir) if gate else None
-    temporary = None
-    if workdir is None and keep_dir is None:
-        temporary = tempfile.TemporaryDirectory(prefix="cfdagent-calibration-")
-    chosen = Path(workdir or keep_dir or temporary.name)  # type: ignore[union-attr]
-    chosen.mkdir(parents=True, exist_ok=True)
-    result = CalibrationResult(
-        passed=False,
-        criteria=[],
-        wall_seconds=0.0,
-        workdir=None if temporary else chosen.resolve(),
+    result = CalibrationResult(scored=benchmark is not None, until=until)
+    steps.execute(
+        lambda work: _run_steps(
+            fixture_dir, benchmark, bbox, work, n_procs, result, gate_settings, until=until
+        ),
+        result,
+        keep_dir=keep_dir,
+        workdir=workdir,
+        src_root=Path(repo_root) / "src",
     )
-
-    # Scripts run in subprocesses: make them import the cfdagent checked out next to this file.
-    saved_path = os.environ.get("PYTHONPATH")
-    src = str(Path(repo_root) / "src")
-    os.environ["PYTHONPATH"] = os.pathsep.join(filter(None, [src, saved_path]))
-    started = time.monotonic()
-    try:
-        _run_steps(fixture_dir, benchmark, bbox, chosen.resolve(), n_procs, result, gate_settings)
-    except _StepFailed as exc:
-        result.failure, result.passed, result.criteria = str(exc), False, []
-    finally:
-        result.wall_seconds = time.monotonic() - started
-        if saved_path is None:
-            os.environ.pop("PYTHONPATH", None)
-        else:
-            os.environ["PYTHONPATH"] = saved_path
-        if temporary is not None:
-            temporary.cleanup()
+    if result.failure is not None:
+        result.passed, result.criteria = False, []
     return result
 
 
-def _fmt(value: Any, width: int = 0) -> str:
-    if value is None:
-        text = "-"
-    elif isinstance(value, bool):
-        text = "yes" if value else "no"
-    elif isinstance(value, float) and value.is_integer() and abs(value) < 1e15:
-        text = str(int(value))
-    elif isinstance(value, float):
-        text = f"{value:.4g}" if abs(value) >= 1e-4 or value == 0 else f"{value:.3e}"
-    else:
-        text = str(value)
-    return text.ljust(width)
+def score_quantities(
+    quantities_path: Path,
+    benchmark_id: str,
+    *,
+    repo_root: Path = REPO_ROOT,
+    allow_generality: bool = False,
+) -> CalibrationResult:
+    """Score an existing ``quantities.json`` against a benchmark, without computing anything.
+
+    The result has the criteria, the file's path and SHA-256, and no run data. An unusable file
+    (missing, unreadable, not a JSON object) gives a result with ``failure`` set. Raises
+    ``CalibrationUsageError`` for an unknown benchmark.
+    """
+    benchmark = _load_benchmark(benchmark_id, Path(repo_root), allow_generality)
+    path = Path(quantities_path).resolve()
+    result = CalibrationResult(scored=True, quantities_file=path)
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        result.failure = f"{path}: cannot read the file ({exc.strerror or exc})"
+        return result
+    result.quantities_sha256 = hashlib.sha256(data).hexdigest()
+    try:
+        quantities = _parse_quantities(path, data)
+    except _StepFailed as exc:
+        result.failure = str(exc)
+        return result
+    _score_into(result, benchmark, quantities)
+    return result
 
 
-def _residuals(residuals: dict[str, float]) -> str:
-    return ", ".join(f"{name} {value:.2e}" for name, value in residuals.items()) or "-"
-
-
-def _gate_lines(gate: dict[str, Any]) -> list[str]:
-    """The convergence gate as report lines: the verdict, what each check found, the errors."""
-    lines = [f"convergence gate: {'PASS' if gate.get('ok') else 'FAIL'}"]
-    report = gate.get("report") or {}
-    for name in ("steadiness", "periodicity"):
-        part = report.get(name)
-        if not isinstance(part, dict):
-            continue
-        how = part.get("criterion") or part.get("column")
-        label = f"{name} ({how})" if how else name
-        lines.append(f"  {label}: {'ok' if part.get('ok') else 'not ok'}: {part.get('details')}")
-    lines += [f"  gate error: {error}" for error in gate.get("errors") or []]
+def _criteria_lines(result: CalibrationResult) -> list[str]:
+    """The criteria table, a note on profile columns and the reason of every failed criterion."""
+    headers = ("criterion", "at", "value", "reference", "error", "threshold", "pass")
+    keys = ("quantity", "at", "value", "reference", "error", "threshold", "passed")
+    rows = [[_fmt(c.get(k)) for k in keys] for c in result.criteria]
+    if not rows:
+        return []
+    widths = [max(len(h), *(len(r[i]) for r in rows)) for i, h in enumerate(headers)]
+    lines = ["  ".join(h.ljust(w) for h, w in zip(headers, widths, strict=True)).rstrip()]
+    lines += ["  ".join(c.ljust(w) for c, w in zip(r, widths, strict=True)).rstrip() for r in rows]
+    lines.append(
+        "(profile criteria: 'at' is the position of the largest error; value and reference "
+        "are the simulated and the reference value there)"
+    )
+    lines += [f"{c['quantity']}: {c.get('reason')}" for c in result.criteria if not c["passed"]]
+    lines.append("")
     return lines
 
 
 def format_report(result: CalibrationResult) -> str:
-    """The table and the run summary as text."""
-    headers = ("criterion", "at", "value", "reference", "error", "threshold", "pass")
-    keys = ("quantity", "at", "value", "reference", "error", "threshold", "passed")
-    rows = [[_fmt(c.get(k)) for k in keys] for c in result.criteria]
-    widths = [
-        max(len(h), *(len(r[i]) for r in rows)) if rows else len(h) for i, h in enumerate(headers)
-    ]
-    lines = []
-    if result.failure:
-        lines += ["FAILED STEP", *("  " + ln for ln in result.failure.splitlines()), ""]
-    if rows:
-        lines.append("  ".join(h.ljust(w) for h, w in zip(headers, widths, strict=True)).rstrip())
-        lines += [
-            "  ".join(c.ljust(w) for c, w in zip(r, widths, strict=True)).rstrip() for r in rows
-        ]
-        lines.append(
-            "(profile criteria: 'at' is the position of the largest error; value and reference "
-            "are the simulated and the reference value there)"
+    """The table and the run summary as text.
+
+    Compute-only: the run summary of ``calibration_steps`` ("not scored"). Score-only: the scored
+    file and its SHA-256, then the table; no run summary.
+    """
+    if not result.scored:
+        return steps.format_report(result)
+    verdict = f"result: {'PASS' if result.passed else 'FAIL'}"
+    if result.quantities_file is not None:
+        return "\n".join(
+            [
+                f"scored file: {result.quantities_file}",
+                f"sha256: {_fmt(result.quantities_sha256)}",
+                "",
+                *steps.failure_lines(result, "FAILED: the quantities file is unusable"),
+                *_criteria_lines(result),
+                verdict,
+            ]
         )
-        lines += [f"{c['quantity']}: {c.get('reason')}" for c in result.criteria if not c["passed"]]
-        lines.append("")
-    iterations = result.end_time if result.converged_at is None else result.converged_at
-    lines += [
-        f"cells: {_fmt(result.n_cells)}",
-        f"solver: {_fmt(result.solver)}",
-        f"end time / iterations: {_fmt(iterations)} (cap: endTime {_fmt(result.case_end_time)})",
-        f"residualControl ended the run: {_fmt(result.ended_by_residual_control)}",
-        f"last initial residuals: {_residuals(result.last_initial_residuals)}",
-        f"last final residuals: {_residuals(result.final_residuals)}",
-        f"post-processing sample times: {_fmt(result.sample_times)}",
-        *(_gate_lines(result.gate) if result.gate is not None else []),
-        "wall time: "
-        f"total {result.wall_seconds:.1f} s, solver {_fmt(result.solver_wall_seconds)} s",
-        f"result: {'PASS' if result.passed else 'FAIL'}",
-    ]
-    return "\n".join(lines)
+    return "\n".join(
+        [
+            *steps.failure_lines(result),
+            *_criteria_lines(result),
+            *steps.summary_lines(result),
+            verdict,
+        ]
+    )
+
+
+def _check_score_arguments(args: argparse.Namespace) -> None:
+    if args.benchmark is None:
+        raise CalibrationUsageError("--score needs --benchmark")
+    for given, option in (
+        (args.fixture_dir is not None, "a fixture directory"),
+        (args.until is not None, "--until"),
+        (args.keep is not None, "--keep"),
+        (args.gate, "--gate"),
+        (args.n_procs is not None, "--n-procs"),
+    ):
+        if given:
+            raise CalibrationUsageError(f"--score computes nothing; leave out {option}")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("fixture_dir", type=Path, help="hand-written solution directory")
-    parser.add_argument("--benchmark", required=True, help="benchmark id, e.g. cavity-re1000")
-    parser.add_argument("--n-procs", type=int, default=1, help="MPI ranks, 1 to 4 (default 1)")
+    parser.add_argument("fixture_dir", type=Path, nargs="?", help="hand-written solution directory")
+    parser.add_argument(
+        "--benchmark", help="benchmark id, e.g. cavity-re1000 (leave out to compute only)"
+    )
+    parser.add_argument("--n-procs", type=int, help="MPI ranks, 1 to 4 (default 1)")
     parser.add_argument("--keep", type=Path, metavar="DIR", help="work in DIR and keep it")
     parser.add_argument(
         "--gate",
@@ -482,17 +395,47 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="also know the generality set (its calibration before the frozen M3 runs)",
     )
+    parser.add_argument(
+        "--until",
+        choices=steps.UNTIL_CHOICES,
+        help="compute only, and stop after the mesh gate (mesh) or after a three-step serial "
+        "trial run (trial); not with --benchmark",
+    )
+    parser.add_argument(
+        "--score",
+        type=Path,
+        metavar="QUANTITIES_JSON",
+        help="score this quantities.json against --benchmark without computing",
+    )
     args = parser.parse_args(argv)
     try:
-        if not 1 <= args.n_procs <= 4:
+        if args.score is not None:
+            _check_score_arguments(args)
+            scored = score_quantities(
+                args.score,
+                args.benchmark,
+                repo_root=REPO_ROOT,
+                allow_generality=args.allow_generality,
+            )
+            print(format_report(scored))
+            return 0 if scored.passed else 1
+        if args.fixture_dir is None:
+            raise CalibrationUsageError("give a fixture directory, or --score QUANTITIES_JSON")
+        if args.until is not None and args.benchmark is not None:
+            raise CalibrationUsageError("--until runs the steps unscored; leave out --benchmark")
+        if args.allow_generality and args.benchmark is None:
+            raise CalibrationUsageError("--allow-generality needs --benchmark")
+        n_procs = 1 if args.n_procs is None else args.n_procs
+        if not 1 <= n_procs <= 4:
             raise CalibrationUsageError("--n-procs must be from 1 to 4")
         result = calibrate(
             args.fixture_dir,
             args.benchmark,
-            n_procs=args.n_procs,
+            n_procs=n_procs,
             keep_dir=args.keep,
             gate=args.gate,
             allow_generality=args.allow_generality,
+            until=args.until,
         )
     except CalibrationUsageError as exc:
         print(f"usage error: {exc}", file=sys.stderr)
@@ -500,6 +443,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(format_report(result))
     if result.workdir is not None:
         print(f"work directory kept: {result.workdir}")
+    if not result.scored:
+        return 0 if result.steps_ok else 1
     return 0 if result.passed and result.gate_ok else 1
 
 

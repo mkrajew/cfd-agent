@@ -89,6 +89,8 @@
 
 ## Decisions for the owner
 
+All five were approved as recommended by the owner at gate G1 on 2026-12-03 ("Tak, zatwierdzam"; ADR-0011 status).
+
 | # | What | Recommendation | Blocks |
 |---|---|---|---|
 | D1 | Approve **ADR-0011** and this plan (gate G1) | Approve | everything |

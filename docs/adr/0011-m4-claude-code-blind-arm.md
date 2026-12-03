@@ -1,6 +1,6 @@
 # ADR-0011: M4 is a blind Claude Code arm; the report moves to M5
 
-- **Status:** Proposed, 2026-12-02. Points 1 to 3 of the decision are the owner's decisions of 2026-12-02, given in Polish in chat; the repository records the English translation. The rest (protocol details, Azure route, envelope) is proposed in `docs/superpowers/plans/2026-12-02-m4-claude-code-blind-arm.md` and becomes accepted when the owner approves that plan (gate G1 there).
+- **Status:** Accepted, 2026-12-03, at gate G1 of `docs/superpowers/plans/2026-12-02-m4-claude-code-blind-arm.md`. Asked in chat (in Polish) whether they approve the M4 plan and decisions D1-D5 as recommended, the owner answered "Tak, zatwierdzam" ("Yes, I approve"). The approval covers this ADR, the plan, D1-D5 as recommended (envelope at most $5; `claude-opus-5-5` at reasoning effort `high`; the seven general notes of `v0.3.0`; one fresh session per task in the plan's order) and the plan's four readings of point 3 listed under G1. Proposed 2026-12-02; points 1 to 3 of the decision are the owner's decisions of 2026-12-02, given in Polish in chat; the repository records the English translation.
 - **Deciders:** the owner
 
 ## Context
