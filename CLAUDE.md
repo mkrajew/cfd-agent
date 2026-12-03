@@ -24,7 +24,7 @@ docs/adr/            architecture decision records
 docs/runbooks/       VM host set-up, the first live run and the M3 campaign, with observed numbers
 docs/release-notes/  notes of each frozen release (v0.2.0, v0.3.0); results with n per task
 docs/journal/        research journal (format in docs/journal/README.md)
-docs/report/         final report (written by report-writer, milestone M4)
+docs/report/         final report (written by report-writer, milestone M5)
 docs/superpowers/    implementation plans
 .claude/agents/      local development subagents; .claude/settings.json permissions
 ```
@@ -35,7 +35,7 @@ Where to look in the design: constraints section 3, pipeline and gates 6.2, clou
 
 ## Status
 
-M3 was closed on 2026-12-02 as a partial result (ADR-0010): release `v0.3.0` (commit 0c6b2e8), `gpt-5.4`, one run per task, 2 of 7 runs passed the Scorer (both cavities; none of the 2 generality tasks). One run per task is an observation, not a success rate, and the M3 and M2 results do not compare the models; state this wherever results appear (README Validation, `docs/release-notes/v0.3.0.md`). The next milestone, M4, is the report; open items are in `docs/design/m4-carryover-from-m3.md` and nothing there is decided. The Azure environment (VM, disk, public IP, storage, about $8.6 a month idle) is kept by the owner's decision of 2026-12-02. M3 budget: envelope about $60, campaign model budget $50, about $20 expected spent (ADR-0010, journal `2026-12-02-m3-complete.md`).
+M3 was closed on 2026-12-02 as a partial result (ADR-0010): release `v0.3.0` (commit 0c6b2e8), `gpt-5.4`, one run per task, 2 of 7 runs passed the Scorer (both cavities; none of the 2 generality tasks). One run per task is an observation, not a success rate, and the M3 and M2 results do not compare the models; state this wherever results appear (README Validation, `docs/release-notes/v0.3.0.md`). The next milestone, M4, is a blind Claude Code arm on the same seven tasks (ADR-0011, plan `docs/superpowers/plans/2026-12-02-m4-claude-code-blind-arm.md`); the report moved to M5. Open items are in `docs/design/m4-carryover-from-m3.md` and nothing there is decided. The Azure environment (VM, disk, public IP, storage, about $8.6 a month idle) is kept by the owner's decision of 2026-12-02. M3 budget: envelope about $60, campaign model budget $50, about $20 expected spent (ADR-0010, journal `2026-12-02-m3-complete.md`).
 
 ## Language
 

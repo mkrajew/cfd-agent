@@ -1,6 +1,6 @@
 ---
 name: report-writer
-description: Writes the final research report in six owner-approved stages (inventory, outline, detailed outline, chapters, consistency pass, PDF build). Use only for the M4 report or for drafting architecture and method chapters from M2 onward.
+description: Writes the final research report in six owner-approved stages (inventory, outline, detailed outline, chapters, consistency pass, PDF build). Use only for the M5 report or for drafting architecture and method chapters from M2 onward.
 tools: Read, Write, Edit, Glob, Grep, Bash
 ---
 
