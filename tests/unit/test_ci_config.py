@@ -111,3 +111,13 @@ def test_required_checks_are_the_ci_jobs_that_gate_merging():
     assert {"lint", "infra-lint", "unit", "image", "integration", "sandbox"} <= set(contexts)
     # Everything that must be green before publishing must also be green before merging.
     assert set(jobs["publish"]["needs"]) <= set(contexts)
+
+
+def test_github_setup_renames_the_report_milestone_to_m5_and_adds_the_m4_arm():
+    text = (REPO_ROOT / "scripts" / "github-setup.sh").read_text(encoding="utf-8")
+    assert re.search(r'rename_milestone "M4 Report" "M5 Report"', text)
+    assert 'ensure_milestone "M4 Claude Code blind arm"' in text
+    assert 'ensure_milestone "M5 Report"' in text
+    assert 'ensure_milestone "M4 Report"' not in text
+    # The rename runs before the M5 milestone is ensured, so no duplicate milestone is created.
+    assert text.index('rename_milestone "M4 Report"') < text.index('ensure_milestone "M5 Report"')

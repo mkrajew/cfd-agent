@@ -71,6 +71,31 @@ def test_vm_identity_writes_blobs_only_in_the_runs_container():
     assert "scope: storage" in ROLES_BICEP[ROLES_BICEP.index("resource ownerBlobReader") :]
 
 
+def _resource_block(text: str, name: str) -> str:
+    block = text[text.index(f"resource {name} ") :]
+    return block[: block.index("\n}\n")]
+
+
+def test_m4_blind_container_exists_with_no_public_access():
+    storage = (INFRA / "modules" / "storage.bicep").read_text(encoding="utf-8")
+    block = _resource_block(storage, "m4BlindContainer")
+    assert "name: 'm4-blind'" in block
+    assert "publicAccess: 'None'" in block
+
+
+def test_m4_blind_roles_are_scoped_to_the_m4_blind_container_only():
+    assert "name: 'm4-blind'" in ROLES_BICEP
+    for name, principal in (("vmBlobM4", "vmPrincipalId"), ("ownerBlobM4", "ownerObjectId")):
+        block = _resource_block(ROLES_BICEP, name)
+        assert "scope: m4BlindContainer" in block
+        assert "storageBlobDataContributor" in block
+        assert f"principalId: {principal}" in block
+        assert "scope: storage" not in block
+    # The runs container keeps its single writer, the VM identity.
+    runs_writers = re.findall(r"scope: runsContainer", ROLES_BICEP)
+    assert len(runs_writers) == 1
+
+
 def test_runbook_run_command_wrapper_is_posix_sh_safe():
     runbook = (INFRA.parent / "docs" / "runbooks" / "vm-host.md").read_text(encoding="utf-8")
     start = runbook.index("#!/bin/bash")
