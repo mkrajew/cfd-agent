@@ -37,6 +37,15 @@ resource runsContainer 'Microsoft.Storage/storageAccounts/blobServices/container
   }
 }
 
+// M4 Claude Code blind arm (ADR-0011): fixtures, results and analyses of the blind sessions.
+resource m4BlindContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
+  parent: blobService
+  name: 'm4-blind'
+  properties: {
+    publicAccess: 'None'
+  }
+}
+
 resource lifecycle 'Microsoft.Storage/storageAccounts/managementPolicies@2023-05-01' = {
   parent: storage
   name: 'default'

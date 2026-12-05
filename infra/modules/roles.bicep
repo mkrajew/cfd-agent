@@ -1,6 +1,6 @@
-// Role assignments (least privilege). The VM identity gets data access to the `runs` blob container
-// (not the storage account) and to Foundry, plus a custom role that can only deallocate its own VM;
-// the owner gets read-only browsing roles.
+// Role assignments (least privilege). The VM identity gets data access to the `runs` and `m4-blind`
+// blob containers (not the storage account) and to Foundry, plus a custom role that can only
+// deallocate its own VM; the owner gets read-only browsing roles and write access to `m4-blind`.
 param vmName string
 param vmPrincipalId string
 param storageAccountName string
@@ -31,6 +31,12 @@ resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01'
 resource runsContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' existing = {
   parent: blobService
   name: 'runs'
+}
+
+// Created by storage.bicep. The M4 blind arm (ADR-0011): the VM identity and the owner may write here.
+resource m4BlindContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' existing = {
+  parent: blobService
+  name: 'm4-blind'
 }
 
 resource ai 'Microsoft.CognitiveServices/accounts@2025-06-01' existing = {
@@ -80,6 +86,33 @@ resource vmBlob 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
     )
     principalId: vmPrincipalId
     principalType: 'ServicePrincipal'
+  }
+}
+
+resource vmBlobM4 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  scope: m4BlindContainer
+  name: guid(m4BlindContainer.id, vmName, storageBlobDataContributor)
+  properties: {
+    roleDefinitionId: subscriptionResourceId(
+      'Microsoft.Authorization/roleDefinitions',
+      storageBlobDataContributor
+    )
+    principalId: vmPrincipalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// The owner's az CLI (the M4 laptop helper) uploads fixtures and analyses and reads results.
+resource ownerBlobM4 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  scope: m4BlindContainer
+  name: guid(m4BlindContainer.id, ownerObjectId, storageBlobDataContributor)
+  properties: {
+    roleDefinitionId: subscriptionResourceId(
+      'Microsoft.Authorization/roleDefinitions',
+      storageBlobDataContributor
+    )
+    principalId: ownerObjectId
+    principalType: 'User'
   }
 }
 

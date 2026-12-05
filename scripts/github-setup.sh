@@ -48,6 +48,21 @@ ensure_milestone() {
   fi
 }
 
+# Rename a milestone when one with the old title exists (ADR-0011 moved the report from M4 to M5).
+rename_milestone() {
+  local old="$1" new="$2" number existing
+  number="$(gh api "repos/${REPO}/milestones?state=all&per_page=100" --paginate \
+    --jq ".[] | select(.title == \"${old}\") | .number" | head -n 1)"
+  existing="$(gh api "repos/${REPO}/milestones?state=all&per_page=100" --paginate \
+    --jq ".[] | select(.title == \"${new}\") | .number" | head -n 1)"
+  if [[ -n "${number}" && -n "${existing}" ]]; then
+    echo "Milestones ${old} and ${new} both exist; not renamed"
+  elif [[ -n "${number}" ]]; then
+    gh api --method PATCH "repos/${REPO}/milestones/${number}" -f title="${new}" --silent
+    echo "Milestone renamed: ${old} -> ${new}"
+  fi
+}
+
 ensure_milestone "M0 Foundations" \
   "Repo, CI, Docker image (OpenFOAM ESI + Gmsh + CadQuery + Python stack), Bicep infra, LLM capability spike (two models spiked, qwen3-32b excluded as not deployable), benchmark references and thresholds fixed. Done when cavity passes CadQuery > Gmsh > OpenFOAM > post-processing from hand-written scripts, no LLM, locally and on the VM."
 ensure_milestone "M1 First autonomous run" \
@@ -56,7 +71,10 @@ ensure_milestone "M2 Robustness + full benchmark set" \
   "Fix loops, Critic, Scorer, knowledge base; generality test set prepared (owner's task texts, references, criteria) but not run. Done when pipe and cylinder (Re 20, Re 100) pass."
 ensure_milestone "M3 Experiment campaign" \
   "Frozen release; cfdagent bench; first runs of the generality test set; experiment matrix in design spec section 14.1. Done when statistics are ready for the report."
-ensure_milestone "M4 Report" \
+ensure_milestone "M4 Claude Code blind arm" \
+  "ADR-0011: blind Claude Code sessions set up the seven M3 tasks from their texts only and compute on the VM, at most three computations per task; the Scorer judges the declared results afterwards. Done when the owner approves the results."
+rename_milestone "M4 Report" "M5 Report"
+ensure_milestone "M5 Report" \
   "Report process in design spec section 11. Done when the PDF is approved by the owner."
 
 # --- Branch protection on main --------------------------------------------------------------

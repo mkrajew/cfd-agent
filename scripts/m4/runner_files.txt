@@ -1,0 +1,25 @@
+# M4 laptop runner export (plan B1): repository-relative POSIX paths, one per line, sorted.
+# Found by an import trace in the image (sys.modules after importing cfdagent.manifest,
+# cfdagent.quantities, every cfdagent.tools module and calibration_steps.py with its
+# function-level imports), cross-checked by a static AST scan; tests/unit/test_m4_runner_files.py
+# checks that the list is closed under its imports. Lines starting with # and blank lines are ignored.
+scripts/calibration_steps.py
+src/cfdagent/__init__.py
+src/cfdagent/errors.py
+src/cfdagent/gates.py
+src/cfdagent/manifest.py
+src/cfdagent/quantities.py
+src/cfdagent/tools/__init__.py
+src/cfdagent/tools/bbox.py
+src/cfdagent/tools/case_check.py
+src/cfdagent/tools/case_requirements.py
+src/cfdagent/tools/convergence.py
+src/cfdagent/tools/foam.py
+src/cfdagent/tools/foam_results.py
+src/cfdagent/tools/function_objects.py
+src/cfdagent/tools/geometry.py
+src/cfdagent/tools/gmsh_helpers.py
+src/cfdagent/tools/mesh.py
+src/cfdagent/tools/polymesh.py
+src/cfdagent/tools/post.py
+src/cfdagent/tools/process.py
