@@ -659,7 +659,8 @@ def cmd_submit(ctx: Context, args: argparse.Namespace) -> int:
         detail = (result.stderr or result.stdout or "").strip() or "no error text"
         print(f"az vm run-command failed: {detail}", file=sys.stderr)
         report_attempt_use(ctx, task, n)
-        release_vm(ctx)
+        # The VM script may still be starting the computation: no deallocation here; the
+        # VM's idle shutdown stops it if nothing runs.
         return 1
     lines = [line.strip() for line in run_command_message(result.stdout).splitlines()]
     started_line = next((line for line in lines if line.startswith("M4_STARTED")), None)

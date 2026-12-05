@@ -657,6 +657,8 @@ def test_submit_checks_the_attempt_after_a_run_command_failure(env, capsys):
     text = output(capsys)
     assert "run-command broke" in text
     assert "not started: this attempt is not used" in text
+    # The VM side may still be starting the computation: leave the VM to its idle shutdown.
+    assert env.fake.az_calls("vm", "deallocate") == []
 
 
 # --- status ---------------------------------------------------------------------------------
