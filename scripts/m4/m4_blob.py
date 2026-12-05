@@ -6,7 +6,7 @@ which has the Azure SDK). Blob access uses the VM's managed identity and only th
 
     m4_blob.py download <blob> <file>      download one blob of an attempt
     m4_blob.py upload <file> <blob>        upload (overwrite) one blob of an attempt
-    m4_blob.py exists <blob>               exit 0 if the blob exists, 1 if not
+    m4_blob.py exists <blob>               exit 0 if the blob exists, 1 if not, 3 if unknown
     m4_blob.py set-status <file> KEY=VALUE...
                                            create or update a status.json record
     m4_blob.py sha256 <file>               print the SHA-256, or "null" for a missing file
@@ -212,7 +212,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "pack":
             print(pack(args.out_dir, args.tarball, failed=args.failed))
         elif args.command == "exists":
-            return 0 if exists(args.blob) else 1
+            try:
+                return 0 if exists(args.blob) else 1
+            except UsageError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - "unknown" must differ from "missing"
+                print(f"m4_blob: exists failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+                return 3
         elif args.command == "download":
             download(args.blob, args.file)
         else:

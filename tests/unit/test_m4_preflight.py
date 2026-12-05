@@ -45,7 +45,7 @@ ENV = (
     "\n"
     "M4_VM=machine\n"
     "M4_LOCAL_IMAGE=m4-image:frozen\n"
-    "M4_RUNNER_DIR=C:/runner\n"
+    "M4_RUNNER_DIR=__RUNNER__\n"
 )
 
 
@@ -88,7 +88,7 @@ class World:
             if name != "README.md":
                 self._write(self.blind / "notes" / name, data)
         self._write(self.blind / "tools" / "m4.py", self.objects[(COMMIT, "scripts/m4/m4.py")])
-        self._write(self.blind / "tools" / "m4.env", ENV)
+        self._write(self.blind / "tools" / "m4.env", ENV.replace("__RUNNER__", str(self.runner)))
         (self.blind / "work").mkdir()
         self.home.mkdir()
 
@@ -313,6 +313,18 @@ def test_preflight_fails_on_an_m4_env_with_a_missing_key(world, capsys):
     code, out = outcome(world, capsys)
     assert code == 1
     assert any("m4.env" in fail and "M4_VM" in fail for fail in fail_lines(out)), out
+
+
+@pytest.mark.parametrize("value", ["elsewhere", "relative/runner", "OTHER_ABSOLUTE"])
+def test_preflight_fails_when_m4_runner_dir_is_not_the_scanned_runner(world, capsys, value):
+    other = world.root / "other-runner"
+    other.mkdir()
+    replacement = str(other) if value == "OTHER_ABSOLUTE" else value
+    text = ENV.replace("__RUNNER__", replacement)
+    (world.blind / "tools" / "m4.env").write_text(text)
+    code, out = outcome(world, capsys)
+    assert code == 1
+    assert any("M4_RUNNER_DIR" in fail for fail in fail_lines(out)), out
 
 
 def test_preflight_fails_when_the_image_is_missing(world, capsys):

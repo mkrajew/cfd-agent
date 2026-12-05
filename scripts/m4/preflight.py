@@ -289,7 +289,17 @@ def check_hashes(inputs: Inputs, notes: list[str]) -> Result:
     if env is None:
         result.failures.append(f"{ENV_FILE} is missing")
     else:
-        result.failures.extend(parse_env(env)[1])
+        values, problems = parse_env(env)
+        result.failures.extend(problems)
+        runner_dir = values.get("M4_RUNNER_DIR")
+        if runner_dir is not None:
+            # The helper mounts this directory and the README sends the session to it: it must be
+            # the runner this check scanned.
+            path = Path(runner_dir)
+            if not path.is_absolute() or path.resolve() != Path(inputs.runner).resolve():
+                result.failures.append(
+                    f"{ENV_FILE} M4_RUNNER_DIR is not the scanned runner {inputs.runner}"
+                )
 
     listing = _show(inputs, inputs.runner_commit, RUNNER_LIST, result)
     if listing is not None:

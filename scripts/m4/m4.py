@@ -659,6 +659,7 @@ def cmd_submit(ctx: Context, args: argparse.Namespace) -> int:
         detail = (result.stderr or result.stdout or "").strip() or "no error text"
         print(f"az vm run-command failed: {detail}", file=sys.stderr)
         report_attempt_use(ctx, task, n)
+        release_vm(ctx)
         return 1
     lines = [line.strip() for line in run_command_message(result.stdout).splitlines()]
     started_line = next((line for line in lines if line.startswith("M4_STARTED")), None)
@@ -676,6 +677,7 @@ def cmd_submit(ctx: Context, args: argparse.Namespace) -> int:
     )
     print(f"the VM did not start the computation: {reason}")
     report_attempt_use(ctx, task, n)
+    release_vm(ctx)
     return 1
 
 
@@ -730,11 +732,21 @@ def download_result(
             "the next computation; report.txt holds the log"
         )
         return True
+    for name in ("report.txt", "status.json"):
+        if name in names:
+            download(ctx, prefix + name, result / name)
+    if "result.tar.gz" not in names:
+        print(
+            "no result.tar.gz: the VM could not pack the work directory; report.txt holds the log"
+        )
+        return True
     tarball = result / "result.tar.gz"
-    for name in ("result.tar.gz", "report.txt", "status.json"):
-        download(ctx, prefix + name, result / name)
-    with tarfile.open(tarball, "r:gz") as tar:
-        tar.extractall(result, filter="data")
+    download(ctx, prefix + "result.tar.gz", tarball)
+    try:
+        with tarfile.open(tarball, "r:gz") as tar:
+            tar.extractall(result, filter="data")
+    except (tarfile.TarError, OSError, EOFError) as exc:
+        raise Refusal(f"result.tar.gz cannot be unpacked ({type(exc).__name__}: {exc})") from None
     tarball.unlink()
     expected = status.get("quantities_sha256")
     if not expected:

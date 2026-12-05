@@ -16,6 +16,8 @@
       "mcp__ccd_session",
       "mcp__ccd_session_mgmt",
       "mcp__claude-artifacts",
+      "mcp__computer-use",
+      "mcp__claude-in-chrome",
       "ListAgents",
       "SendMessage",
       "Read(~/projects/cfd/**)",

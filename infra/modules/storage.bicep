@@ -46,7 +46,7 @@ resource m4BlindContainer 'Microsoft.Storage/storageAccounts/blobServices/contai
   }
 }
 
-resource lifecycle'Microsoft.Storage/storageAccounts/managementPolicies@2023-05-01' = {
+resource lifecycle 'Microsoft.Storage/storageAccounts/managementPolicies@2023-05-01' = {
   parent: storage
   name: 'default'
   properties: {

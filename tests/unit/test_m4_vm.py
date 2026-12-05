@@ -86,6 +86,14 @@ def test_set_status_refuses_bad_values(tmp_path, item):
     assert m4_blob.main(["set-status", str(tmp_path / "s.json"), item]) == 2
 
 
+def test_exists_reports_a_failure_apart_from_a_missing_blob(monkeypatch):
+    def broken():
+        raise RuntimeError("no network")
+
+    monkeypatch.setattr(m4_blob, "container_client", broken)
+    assert m4_blob.main(["exists", "task-a/attempt-1/status.json"]) == 3
+
+
 def test_sha256_prints_null_for_a_missing_file(tmp_path, capsys):
     assert m4_blob.main(["sha256", str(tmp_path / "missing")]) == 0
     assert capsys.readouterr().out.strip() == "null"
@@ -146,6 +154,7 @@ exit 0
 
 LOG_STUB = r"""#!/bin/sh
 echo "$(basename "$0") $*" >> "$STUB_LOG"
+if [ "$(basename "$0")" = systemd-run ] && [ -n "${STUB_SYSTEMD_FAILS:-}" ]; then exit 1; fi
 exit 0
 """
 
@@ -156,6 +165,8 @@ case "$1" in
   download) [ -f "$STUB_BLOBS/$2" ] || exit 1; cp "$STUB_BLOBS/$2" "$3" ;;
   upload)
     if [ -n "${STUB_UPLOAD_FAILS:-}" ] && echo "$3" | grep -q "$STUB_UPLOAD_FAILS"; then exit 1; fi
+    if [ -e "$M4_STATE_DIR/active-run" ]; then m=yes; else m=no; fi
+    echo "upload $3 marker=$m" >> "$STUB_LOG"
     mkdir -p "$(dirname "$STUB_BLOBS/$3")"; cp "$2" "$STUB_BLOBS/$3" ;;
   exists) [ -f "$STUB_BLOBS/$2" ] ;;
   *) exec __PYTHON3__ "$script" "$@" ;;
@@ -260,7 +271,8 @@ def test_compute_checks_its_arguments_before_anything_runs(vm, args):
 def test_compute_starts_a_locked_down_container_and_records_the_start(vm):
     result = run_compute(vm, "task-a", "1", "2")
     assert result.returncode == 0, result.stdout + result.stderr
-    sha = hashlib.sha256(fixture_tarball()).hexdigest()
+    stored = Path(vm["STUB_BLOBS"]) / "task-a" / "attempt-1" / "fixture.tar.gz"
+    sha = hashlib.sha256(stored.read_bytes()).hexdigest()
     assert f"M4_STARTED fixture_sha256={sha}" in result.stdout
     status = blob_status(vm)
     assert status["state"] == "started" and status["fixture_sha256"] == sha
@@ -290,6 +302,16 @@ def test_compute_refuses_while_another_computation_runs(vm):
     assert result.returncode == 1 and "M4_REFUSED" in result.stdout
     assert blob_status(vm) is None
     assert not [line for line in calls(vm) if line.startswith("docker create")]
+
+
+@posix_only
+def test_compute_refuses_while_a_result_is_still_being_uploaded(vm):
+    marker = Path(vm["M4_STATE_DIR"]) / "active-run"
+    marker.parent.mkdir(parents=True)
+    marker.touch()
+    result = run_compute(vm, "task-a", "1", "1")
+    assert result.returncode == 1 and "M4_REFUSED" in result.stdout
+    assert blob_status(vm) is None
 
 
 @posix_only
@@ -345,6 +367,20 @@ def test_watch_uploads_the_result_and_finishes_the_record(vm):
     assert status["quantities_sha256"] == hashlib.sha256(b'{"q": 1.0}').hexdigest()
     assert status["packed_bytes"] == (blobs / "result.tar.gz").stat().st_size
     assert status["wall_seconds"] >= 0 and status["finished_utc"].endswith("Z")
+    assert not (Path(vm["M4_STATE_DIR"]) / "active-run").exists()
+    # The daily-shutdown marker is held until the final record is uploaded.
+    finals = [line for line in calls(vm) if line.startswith("upload task-a/attempt-1/status.json")]
+    assert finals[-1].endswith("marker=yes")
+
+
+@posix_only
+def test_compute_stops_the_container_when_the_watcher_cannot_start(vm):
+    vm["STUB_SYSTEMD_FAILS"] = "1"
+    result = run_compute(vm, "task-a", "1", "1")
+    assert result.returncode == 1 and "M4_FAILED" in result.stdout
+    assert any(line.startswith("docker rm -f m4-compute") for line in calls(vm))
+    status = blob_status(vm)
+    assert status["state"] == "finished" and status["exit_code"] == 125
     assert not (Path(vm["M4_STATE_DIR"]) / "active-run").exists()
 
 

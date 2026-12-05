@@ -942,3 +942,31 @@ def test_tutorials_passes_the_path_as_an_argument(env, capsys):
 def test_tutorials_returns_one_when_docker_fails(env, capsys):
     env.fake.docker_rc = 1
     assert env.call("tutorials", "missing") == 1
+
+
+def test_submit_releases_the_vm_when_nothing_started(env, capsys):
+    write_fixture(env)
+    env.fake.message = "Enable succeeded: \n[stdout]\nM4_REFUSED another computation is running\n"
+    assert env.call("submit", "cavity-re100", "1") == 1
+    assert "not started: this attempt is not used" in output(capsys)
+    assert len(env.fake.az_calls("vm", "deallocate")) == 1
+
+
+def test_fetch_of_a_finished_run_without_a_result_keeps_the_report(env, capsys):
+    record = status("finished")
+    record["packed_bytes"] = None
+    env.fake.put("cavity-re100/attempt-1/status.json", record)
+    env.fake.put("cavity-re100/attempt-1/report.txt", b"the steps failed\n")
+    assert env.call("fetch", "cavity-re100", "1") == 0
+    result = env.attempt("cavity-re100", 1) / "result"
+    assert (result / "report.txt").read_bytes() == b"the steps failed\n"
+    assert "no result.tar.gz" in output(capsys)
+
+
+def test_fetch_of_a_broken_result_archive_is_a_one_line_refusal(env, capsys):
+    put_finished(env.fake)
+    env.fake.put("cavity-re100/attempt-1/result.tar.gz", b"not a tarball")
+    assert env.call("fetch", "cavity-re100", "1") == 1
+    err = capsys.readouterr().err
+    assert "result.tar.gz" in err and "Traceback" not in err
+    assert json.loads(env.fake.blobs["cavity-re100/attempt-1/fetch.json"])["deallocated"] is True

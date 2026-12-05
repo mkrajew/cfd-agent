@@ -50,10 +50,14 @@ ensure_milestone() {
 
 # Rename a milestone when one with the old title exists (ADR-0011 moved the report from M4 to M5).
 rename_milestone() {
-  local old="$1" new="$2" number
+  local old="$1" new="$2" number existing
   number="$(gh api "repos/${REPO}/milestones?state=all&per_page=100" --paginate \
     --jq ".[] | select(.title == \"${old}\") | .number" | head -n 1)"
-  if [[ -n "${number}" ]]; then
+  existing="$(gh api "repos/${REPO}/milestones?state=all&per_page=100" --paginate \
+    --jq ".[] | select(.title == \"${new}\") | .number" | head -n 1)"
+  if [[ -n "${number}" && -n "${existing}" ]]; then
+    echo "Milestones ${old} and ${new} both exist; not renamed"
+  elif [[ -n "${number}" ]]; then
     gh api --method PATCH "repos/${REPO}/milestones/${number}" -f title="${new}" --silent
     echo "Milestone renamed: ${old} -> ${new}"
   fi

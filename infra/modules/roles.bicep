@@ -116,7 +116,7 @@ resource ownerBlobM4 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   }
 }
 
-resource vmOpenAI'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+resource vmOpenAI 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   scope: ai
   name: guid(ai.id, vmName, cognitiveServicesOpenAIUser)
   properties: {

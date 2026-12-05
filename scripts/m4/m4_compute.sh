@@ -103,6 +103,13 @@ start() {
     if [ "${running}" = "true" ]; then
         refuse "another computation is running"
     fi
+    # A watcher still packing or uploading, or a pipeline run, holds the active-run marker.
+    if [ -e "${MARKER}" ]; then
+        age=$(($(date +%s) - $(stat -c %Y "${MARKER}")))
+        if [ "${age}" -lt 7200 ]; then
+            refuse "another computation is running (its result is still being uploaded)"
+        fi
+    fi
     if [ -n "${running}" ]; then
         docker rm -f "${NAME}" >/dev/null 2>&1 || true
     fi
@@ -112,7 +119,7 @@ start() {
     rc=$?
     set -e
     [ "${rc}" -ne 0 ] || refuse "attempt ${attempt} of ${task} already started (status.json exists)"
-    [ "${rc}" -eq 1 ] || fail "cannot read the blob container"
+    [ "${rc}" -eq 1 ] || fail "cannot read the blob container (m4_blob exists returned ${rc})"
 
     # Free the disk: outputs kept from earlier computations go now.
     rm -rf "${DATA}"/*/attempt-*/out "${DATA}"/*/attempt-*/in
@@ -163,8 +170,16 @@ start() {
     fi
     self="${M4_HOME}/bin/m4_compute.sh"
     if command -v systemd-run >/dev/null 2>&1; then
-        systemd-run --quiet --collect --unit "m4-watch-${task}-${attempt}" \
-            /bin/sh "${self}" --watch "${task}" "${attempt}"
+        if ! systemd-run --quiet --collect --unit "m4-watch-${task}-${attempt}" \
+            /bin/sh "${self}" --watch "${task}" "${attempt}"; then
+            # Without a watcher no result would ever come back: stop and record the computation.
+            docker rm -f "${NAME}" >/dev/null 2>&1 || true
+            blob set-status "${dir}/status.json" state=finished finished_utc=now exit_code=125 \
+                wall_seconds=0
+            upload_retry "${dir}/status.json" "${prefix}/status.json" || true
+            rm -f "${MARKER}"
+            fail "the watcher could not start; the container was stopped and the attempt counts"
+        fi
     else
         nohup /bin/sh "${self}" --watch "${task}" "${attempt}" </dev/null >/dev/null 2>&1 &
     fi
@@ -217,13 +232,19 @@ watch() {
     upload_retry "${dir}/report.txt" "${prefix}/report.txt" || uploaded=0
     blob set-status "${dir}/status.json" "state=${state}" finished_utc=now "exit_code=${code}" \
         "wall_seconds=${wall}" "packed_bytes=${packed}" "quantities_sha256=${qsha}"
-    rm -f "${MARKER}"
     if [ "${uploaded}" -eq 0 ]; then
         # status.json stays "started" in the blob container: the helper reports a stale start.
+        rm -f "${MARKER}"
         echo "upload failed; the result stays in ${dir}"
         exit 1
     fi
-    upload_retry "${dir}/status.json" "${prefix}/status.json" || exit 1
+    # The active-run marker (daily-shutdown deferral, one computation at a time) is held until
+    # the final record is uploaded.
+    if ! upload_retry "${dir}/status.json" "${prefix}/status.json"; then
+        rm -f "${MARKER}"
+        exit 1
+    fi
+    rm -f "${MARKER}"
     if [ "${state}" = finished ]; then
         rm -rf "${dir}/out" "${dir}/in" "${dir}/result.tar.gz"
     fi
