@@ -35,8 +35,8 @@ Seven tasks plus one accidental session, all on 2026-12-09, Claude Code 2.1.337,
 | step-re100 | A1 | simpleFoam, five-block structured mesh, 50,920 cells, 1598 it | 91.4 / 73.79 | (d) no refinement comparison yet | no |
 | | A2 | refined 2x, 203,680 cells, 5076 it | 1211.9 / 1180 | - (change of x_r/h -0.016 %); the plan named a ratio 1.5, the session used 2 | yes |
 | flat-plate-re1e5 | A1 | simpleFoam, 126,600 cells, 5542 it | 1071.8 / 1047 | (e) the session's own boundary-independence check failed (outer u and wall p not uniform to about 1e-3 near x = 0.5; wall p/q spread 1.7e-3) | no |
-| | A2 | domain 3x larger in every direction from the leading edge, inner mesh node for node, 175,175 cells, 8437 it | 3479.0 / 3449 | - (domain change of C_f(0.5) -0.167 %); 2.5 min under the 60-min solver limit, throughput 0.43e6 cell-it/s against 0.67e6 in A1 | yes |
-| | A3 | attempt-1 domain, near-plate mesh refined 1.25x, 176,988 cells, 4620 it | 1533.8 / 1504 | (d) no boundary-layer refinement yet (redo reason of A3); change +0.0068 % | no |
+| | A2 | domain 3x larger in every direction from the leading edge, inner mesh node for node, 175,175 cells, 8437 it | 3479.0 / 3449 | (d) no boundary-layer refinement yet (domain change of C_f(0.5) -0.167 %); 2.5 min under the 60-min solver limit, throughput 0.43e6 cell-it/s against 0.67e6 in A1 | yes |
+| | A3 | attempt-1 domain, near-plate mesh refined 1.25x, 176,988 cells, 4620 it | 1533.8 / 1504 | - (refinement change +0.0068 %); all three computations used | no |
 
 Declared attempt, own assessment and closest tutorial:
 
@@ -76,7 +76,7 @@ During the first session (cavity-re100) the owner switched the blind sessions fr
 
 ## 2026-12-09 milestone: reconciliation, VM cost and archive
 
-14 `status.json` blobs in container `m4-blind` match 14 `ATTEMPTS.md` rows (2+2+1+2+2+2+3); all are `finished` with exit code 0, and every local `quantities.json` has the SHA-256 recorded in its `status.json`. `status.json` wall seconds are 1.5-2.5 s above the `report.txt` totals (they include packing). The pre-flight check passed after every session, last after flat-plate-re1e5. The VM activity log of 2026-12-09 has 14 start, 14 run-command and 14 deallocate events, one per computation, so the VM was never left running between computations. VM running time, start to deallocate, summed: 15,247 s = 4.24 h (solver-run wall total 13,632 s); at $0.208/h (Standard_D4as_v4) about $0.88, plus cents of storage, against the M4 envelope of at most $5 (D2). Claude Code usage is outside the Azure budget.
+14 `status.json` blobs in container `m4-blind` match 14 `ATTEMPTS.md` rows (2+2+1+2+2+2+3); all are `finished` with exit code 0, and every local `quantities.json` has the SHA-256 recorded in its `status.json`. `status.json` wall seconds are 1.5-2.5 s above the `report.txt` totals (they include packing). The pre-flight check passed after every session, last after flat-plate-re1e5. The VM activity log of 2026-12-09 has 14 start, 14 run-command and 14 deallocate events, one per computation, so the VM was never left running between computations. VM running time, start to deallocate, summed: 15,247 s = 4.24 h (the computations themselves, summed `status.json` wall seconds: 13,632 s); at $0.208/h (Standard_D4as_v4) about $0.88, plus cents of storage, against the M4 envelope of at most $5 (D2). Claude Code usage is outside the Azure budget.
 
 Archive (not in git): blob container `m4-blind`, prefix `_sessions/`, dated 2026-12-09: the blind folder without the large result, work and local trees (already in the attempt blobs), the 8 transcripts with their side files, the full audit dump, the literature-name search output and `SHA256SUMS`.
 
