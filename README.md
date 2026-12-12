@@ -3,8 +3,8 @@
 [![ci](https://github.com/mkrajew/cfd-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/mkrajew/cfd-agent/actions/workflows/ci.yml)
 
 **Status: M4 closed (2026-12-12); the report (M5) is next.** In M4, a blind Claude Code arm, the
-declared results of all seven tasks passed the comparison with reference data, with one series per
-task (ADR-0011). That arm does not test the pipeline and is not comparable with M3.
+declared results of all seven tasks passed the comparison with reference data, within wide
+acceptance bands and with one series per task (ADR-0011). That arm does not test the pipeline and is not comparable with M3.
 
 M3, the pipeline campaign, closed as a partial result (2026-12-02). On the frozen release `v0.3.0` (`gpt-5.4`,
 one run per task) 2 of 7 runs passed the comparison with reference data: both lid-driven cavities
@@ -100,8 +100,8 @@ checked with a hand-written, LLM-free lid-driven cavity at Re 100 against the ta
 velocities of Ghia et al. (1982). The maximum absolute errors are 0.0049 for u and 0.0087 for v
 (acceptance threshold 0.05). The test passes in CI and on the Azure VM.
 
-**Claude Code arm (M4, 2026-12-09, scored 2026-12-12).** Claude Code itself (`claude-opus-5-5`, set
-to high reasoning effort) did the CFD work on the same seven tasks (ADR-0011): geometry, mesh and
+**Claude Code arm (M4, 2026-12-09, scored 2026-12-12).** Claude Code itself (`claude-opus-5-5`; high
+reasoning effort was the setting decided, the transcripts do not record it) did the CFD work on the same seven tasks (ADR-0011): geometry, mesh and
 solver set-up on the laptop, computation on the VM in the image of `v0.3.0`, analysis on the laptop.
 One fresh session per task worked in a folder outside the repository, without access to reference
 data, acceptance criteria or earlier solutions. Each task allowed at most three computations,
@@ -116,7 +116,7 @@ and the deterministic Scorer compared it **with reference data** afterwards: n =
 | Cylinder, Re 20 | development | 1 | 2 | **passed** (drag 1.1 % against 4 %; recirculation length 2.7 % against 10 %) | yes (Scorer) |
 | Cylinder, Re 100 | development | 1 | 2 | **passed** (Strouhal 0.1636 in 0.16 to 0.17; mean drag 1.3 % against 5 %) | yes (Scorer) |
 | Backward-facing step, Re 100 | generality | 1 | 2 | **passed** (reattachment length 4.988 against 5.11, 2.4 % against 8 %) | yes (Scorer) |
-| Flat plate, Re 1e5 | generality | 1 | 3 | **passed** (skin friction 1.3 % against 5 %) | yes (Scorer), similarity solution |
+| Flat plate, Re 1e5 | generality | 1 | 3 | **passed** (skin friction 1.3 % against 5 %); the second computation was declared, not the latest, for a stated physical reason | yes (Scorer), similarity solution |
 
 What the M4 results can and cannot say:
 
@@ -126,7 +126,8 @@ What the M4 results can and cannot say:
   all differ, and the Claude Code usage was not metered. The arm does not test the orchestrator and
   is no evidence for or against the pipeline design.
 - **Training knowledge cannot be excluded.** Blind means that the project's files were withheld. The
-  development tasks are classic published cases. The pipe and the flat plate are weaker evidence of
+  development tasks are classic published cases, and three sessions wrote down remembered literature
+  values after declaring. The pipe and the flat plate are weaker evidence of
   blindness, because their references are closed-form or similarity solutions.
 - **The two generality tasks are weaker evidence here than for `gpt-5.4`.** Their texts were drafted
   with Claude's help, the knowledge notes carry experience from the development tasks, and the
