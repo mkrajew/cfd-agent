@@ -4,7 +4,7 @@ subtitle: "Final report of the cfd-agent project"
 author: "mkrajew"
 date: "December 2026"
 abstract: |
-  This report describes a proof of concept that tests one hypothesis: agents based on large language models (LLMs) can autonomously perform a complete computational fluid dynamics (CFD) simulation from a natural-language task description, from geometry to analysis. A pipeline was built in which a deterministic orchestrator drives seven LLM agents through CadQuery, Gmsh and OpenFOAM, with a deterministic check after every stage. A separate program, the Scorer, compares the final quantities with reference data that the agents cannot read. With an open-weight model (`gpt-oss-120b`), 3 of 15 runs passed this comparison, all of them on one task. With a commercial model (`gpt-5.4`), 2 of 7 runs passed, one run per task, and neither of the two tasks reserved for testing generality did. Of these 22 runs, 15 ended before a result could be scored, most often while geometry, mesh or solver input files were being produced. In a further experiment a general coding agent (Claude Code with `claude-opus-5-5`) solved the same seven tasks without the pipeline and without access to the project's reference data. Its declared results passed the comparison in 7 of 7 tasks, with one attempt series per task. The hypothesis is therefore supported only in a limited sense: an LLM agent completed these seven laminar, two-dimensional or axisymmetric tasks, but the pipeline built in this project did not do so reliably. The numbers of runs are too small for success rates, the experiments do not compare models, and training knowledge of these classic cases cannot be excluded.
+  This report describes a proof of concept that tests one hypothesis: agents based on large language models (LLMs) can autonomously perform a complete computational fluid dynamics (CFD) simulation from a natural-language task description, from geometry to analysis. A pipeline was built in which a deterministic orchestrator drives seven LLM agents through CadQuery, Gmsh and OpenFOAM, with a deterministic check after every stage. A separate program, the Scorer, compares the final quantities with reference data that the agents cannot read. In the main series with an open-weight model (`gpt-oss-120b`), 3 of 15 runs passed this comparison, all of them on one task. With a commercial model (`gpt-5.4`), 2 of 7 runs passed, one run per task, and neither of the two tasks reserved for testing generality did. Of these 22 runs, 15 ended before a result could be scored, most often while geometry, mesh or solver input files were being produced. In a further experiment a general coding agent (Claude Code with `claude-opus-5-5`) solved the same seven tasks without the pipeline and without access to the project's reference data, with unlimited trials on a laptop and up to three full computations per task. Its declared results passed the comparison in 7 of 7 tasks, with one attempt series per task. The hypothesis is therefore supported only in a limited sense: an LLM agent completed these seven laminar, two-dimensional or axisymmetric tasks, but the pipeline built in this project did not do so reliably. The numbers of runs are too small for success rates, the experiments do not compare models, and training knowledge of these classic cases cannot be excluded.
 ---
 
 # Introduction
@@ -42,7 +42,7 @@ The validated scope is incompressible, single-phase, laminar flow in two-dimensi
 
 ## The pipeline
 
-Figure \ref{fig:pipeline} shows the pipeline. The user writes a task in English. A deterministic orchestrator, a plain Python state machine, calls one LLM agent per stage. Every agent works in its own directory with a small set of allowed tools. The stages and their checks are listed in Table \ref{tab:stages}.
+Figure \ref{fig:pipeline} shows the pipeline. Three terms are used throughout. A **gate** is an automatic check that a stage must pass. The **Critic** is an LLM agent that reviews the finished run. The **Scorer** is an ordinary program that compares the result with reference data. The user writes a task in English. A deterministic orchestrator, a plain Python state machine, calls one LLM agent per stage. Every agent works in its own directory with a small set of allowed tools. The stages and their checks are listed in Table \ref{tab:stages}.
 
 ![The pipeline. Each agent stage ends with a deterministic gate. A failed gate returns the errors to the same agent; the Solver Runner and the Critic can send the work back to an earlier stage. The Scorer runs once, after the Critic, and cannot trigger a retry.\label{fig:pipeline}](figures/fig_pipeline.pdf){width=100%}
 
@@ -67,7 +67,7 @@ Four design decisions matter for interpreting the results:
 - **Prompts and notes are general.** They may contain general CFD and OpenFOAM knowledge, but nothing specific to a test case. Every change was reviewed against this rule.
 - **The agents can search the stock OpenFOAM tutorials.** Some of these are close relatives of the test cases.
 
-The solver is OpenFOAM [@weller1998] in the ESI version v2512, restricted to `icoFoam`, `simpleFoam` and `pimpleFoam`. The whole toolchain is one Docker image with pinned versions. It ran on one Azure virtual machine with 4 virtual CPUs and 16 GB of memory.
+The solver is OpenFOAM [@weller1998] in the ESI version v2512, restricted to three incompressible solvers: `icoFoam` (transient, laminar), `simpleFoam` (steady) and `pimpleFoam` (transient). Plane flows are computed on a mesh one cell thick whose front and back faces are excluded from the solution (`empty` patches). Axisymmetric flows are computed on a thin wedge, also one cell thick. `checkMesh` is OpenFOAM's mesh quality check. The whole toolchain is one Docker image with pinned versions. It ran on one Azure virtual machine with 4 virtual CPUs and 16 GB of memory.
 
 ## Test tasks and reference data
 
@@ -85,7 +85,17 @@ Table \ref{tab:tasks} lists the seven tasks. Five are **development tasks**: the
 
 Table: Test tasks. "dev." = development set, "gen." = generality set. \label{tab:tasks}
 
-The references differ in strength, and this matters later:
+The exact definitions matter for judging the errors:
+
+- **Cavity:** side L = 1 m, lid speed 1 m/s. The error of a profile is the largest absolute difference from the tabulated points, in units of the lid speed.
+- **Pipe:** diameter D = 10 mm, length 50 D, uniform inlet at 0.05 m/s. The profile is taken at 45 D and the pressure drop between 35 D and 45 D. Both lie behind the entrance region, which is about 29 D long at Re 500. The error of the profile is the largest absolute difference, divided by the centreline velocity.
+- **Cylinder:** D = 0.1 m and a free stream of 1 m/s without walls. The recirculation length is measured from the rear surface of the cylinder. The Strouhal number is the dimensionless shedding frequency $fD/U$.
+- **Step:** step height and inlet channel height are both h = 10 mm, so the channel doubles in height. The inlet has a parabolic profile 5 h upstream of the step, and the outlet lies 30 h downstream. Re = 100 is based on h and the mean inlet velocity. Studies that use the hydraulic diameter of the inlet call the same flow Re = 200.
+- **Plate:** length 1 m, stream of 1.5 m/s, Re = $10^5$ based on the length. The local skin friction $C_f$ is taken at x = 0.5 m.
+
+The texts give all these values, so no task tests whether an agent can formulate a problem from an incomplete description. The references assume ideal conditions, such as an unbounded stream. The size of the computed domain was left to the agents.
+
+The references differ in strength:
 
 - The **cavity** tables come from a 129 × 129 grid and have an error of their own. Our mesh study suggests about 0.005 to 0.009 at Re 100; this was not verified independently.
 - The **cylinder drag** reference at Re 20 is the middle of published numerical values from 1.998 to 2.053. The recirculation length of 0.93 D is an experimental value; Fornberg's computation gives 0.91 D [@fornberg1980].
@@ -98,7 +108,7 @@ The generality tasks were not written independently of an LLM. A Claude session 
 
 A result passes when the Scorer finds every requested quantity within its tolerance. The Scorer is an ordinary program. It runs once, after the Critic's verdict is final, and its result never goes back to an agent. Reference data and tolerances are not available to the agents during a run. This is called blind evaluation here. It withholds the project's files; it cannot remove what a model learned in training about these classic cases.
 
-A pass means only that the scored numbers lie within the tolerances. The tolerances are wide, because they must cover the spread of the references and a reasonable discretisation error. For example, a separate check showed that the cavity tolerance at Re 100 already accepts a 20 × 20 mesh. A pass is therefore not proof of accuracy or of mesh independence.
+A pass means only that the scored numbers lie within the tolerances. The tolerances are wide, because they must cover the spread of the references and a reasonable discretisation error. The cavity tolerance at Re 100 is about a quarter of the largest negative velocity in the profiles, and a separate check showed that it already accepts a 20 × 20 mesh. Passes on the cavity therefore carry less weight than passes on the other tasks, whose tolerances are 3 to 10 % of the scored value. A pass is not proof of accuracy or of independence from mesh and domain.
 
 The Critic's verdict is something else: an LLM's judgement based on physical checks, without reference data. Comparing it with the Scorer shows how far such a judgement can be trusted.
 
@@ -133,14 +143,15 @@ Table: The four experimental series. \label{tab:series}
 
 `gpt-oss-120b` is an open-weight model and was chosen because of budget. `gpt-5.4` and `claude-opus-5-5` are commercial models. Within each series the code and the prompts did not change between runs.
 
-**The M4 series** was added after M3 to answer the third question. Claude Code is a general coding agent. It worked on a laptop in a folder that held the task texts, a description of the tools, seven general notes and its own earlier work. It wrote the geometry, mesh and solver set-up, sent each case to the virtual machine, downloaded the result and analysed it. Each task was one fresh session that received one fixed start message. The rules were:
+**The M4 series** was added after M3 to answer the third question. Claude Code is a general coding agent. It worked on a laptop in a folder that held the task texts, a description of the tools, seven general notes and its own earlier work. The seven notes were exactly those of the pipeline, so they carry experience from the development tasks. The stock OpenFOAM tutorials were allowed, as they are in the pipeline. The web was not. It wrote the geometry, mesh and solver set-up, sent each case to the virtual machine, downloaded the result and analysed it. Each task was one fresh session that received one fixed start message. The rules were:
 
 - at most three computations on the virtual machine per task; checks on the laptop (geometry, mesh and a solver trial of a few steps) were not limited;
 - a new computation only for a stated reason such as convergence, resolution or a set-up error, never because a value differed from a remembered one;
+- the same CAD and meshing route as in the pipeline (CadQuery and Gmsh, no block mesher) and the same convergence gate;
 - one declared result per task, fixed before any comparison with outside values;
 - scoring only after all seven tasks were declared.
 
-A complete audit of the 592 tool calls in the session transcripts followed, and an independent review of the seven declared set-ups took place before scoring.
+These conditions are more favourable than those of the pipeline, where each stage has at most three attempts at its gate and sees only the files handed over to it. A complete audit of the 592 tool calls in the session transcripts followed, and an independent review of the seven declared set-ups took place before scoring.
 
 # Results
 
@@ -187,13 +198,13 @@ Table: M3 results, one run per task. "Scored" means compared with reference data
 
 Three points need explanation:
 
-- **A pass for a doubtful solution.** After a failed first pass, the agent loosened the solver's stopping tolerance in `cavity-re1000` from $10^{-10}$ to $10^{-4}$, and the solver stopped while the profiles were still changing. A review estimated the remaining change at about 0.017 (u) and 0.020 (v), as large as the errors themselves. The numbers pass, but the u error in particular mostly does not measure the accuracy of the discretisation.
+- **A pass for a doubtful solution.** After a failed first pass, the agent loosened the steady-state stopping criterion in `cavity-re1000` (the limit on the initial residuals) from $10^{-10}$ to $10^{-4}$, and the solver stopped while the profiles were still changing. A review estimated the remaining change at about 0.017 (u) and 0.020 (v), as large as the errors themselves. The numbers pass, but the u error in particular mostly does not measure the accuracy of the discretisation.
 - **Solutions that were never scored.** In `pipe-re500` the solver produced two solutions. The Critic sent both back and time then ran out. The Scorer runs only after the Critic has finished, so their quality is unknown.
 - **An unexplained miss.** The step result is 14.9 % below the reference. The cause was not examined.
 
 ## A general coding agent without the pipeline (M4)
 
-In M4 the declared results of all seven tasks passed (Table \ref{tab:m4}). All 14 computations finished and passed the convergence gate. No computation failed, and no result file was changed after its computation.
+In M4 the declared results of all seven tasks passed (Table \ref{tab:m4}). All 14 computations finished and passed the convergence gate, which is a weak test (see the analysis of failures). The sessions added stricter checks of their own. A reviewer read the declared set-ups but did not repeat these checks. No computation failed, and no result file was changed after its computation.
 
 | Task | Set | Comp. | Cells | Declared result and error | Tolerance |
 |:---------------------|:-----|:------|:---------|:---------------------------------------|:-----------|
@@ -213,23 +224,23 @@ The first computation of every task was already within the tolerances, as scorin
 
 Figures \ref{fig:cavity} to \ref{fig:profiles} show selected solutions. They support the numbers in the table and show the expected flow structures.
 
-![Velocity profiles on the centrelines of the cavity at Re 100 and Re 1000: tabulated values of Ghia et al. (1982), the M3 pipeline runs and the declared M4 results.\label{fig:cavity}](figures/fig_cavity.pdf){width=82%}
+![Cavity at Re 100 and Re 1000: u along the vertical and v along the horizontal centreline. Tabulated values of Ghia et al. (1982), the M3 pipeline runs and the declared M4 results. The curves nearly coincide at this scale; the differences are given in Tables \ref{tab:m3} and \ref{tab:m4}.\label{fig:cavity}](figures/fig_cavity.pdf){width=82%}
 
-![Cylinder at Re 100, M4: vorticity in the wake at the end of the computation, and lift and drag coefficients against time. The mesh becomes coarse downstream, which smears the far wake.\label{fig:cylinder}](figures/fig_cylinder.pdf){width=100%}
+![Cylinder at Re 100, M4: vorticity $\omega D/U$ in the wake at the end of the computation (lines are contours), and drag and lift coefficients against time. One time unit D/U is 0.1 s. The mesh becomes coarse downstream, which smears the far wake.\label{fig:cylinder}](figures/fig_cylinder.pdf){width=100%}
 
-![Backward-facing step at Re 100, M4: recirculation zone behind the step, and wall shear on the bottom wall with the computed reattachment point (4.988 h) and the reference (5.11 h).\label{fig:step}](figures/fig_step.pdf){width=100%}
+![Backward-facing step at Re 100, M4: streamlines, with the recirculation zone behind the step shaded (dashed lines are closed streamlines), and wall shear on the bottom wall, negative where the flow runs backwards, with the computed reattachment point (4.988 h) and the reference (5.11 h).\label{fig:step}](figures/fig_step.pdf){width=100%}
 
-![M4 velocity profiles against theory. Left: pipe at Re 500, with the parabola of fully developed flow. Right: flat plate, at three positions in similarity coordinates, with the Blasius solution.\label{fig:profiles}](figures/fig_profiles.pdf){width=100%}
+![M4 velocity profiles against theory. Left: pipe at Re 500, 45 diameters from the inlet, with the parabola of fully developed flow. Right: laminar flat plate at three positions, in the similarity coordinate $\eta$, with the Blasius solution.\label{fig:profiles}](figures/fig_profiles.pdf){width=100%}
 
 ## Errors relative to the tolerances
 
-Figure \ref{fig:errors} puts all scored quantities on one scale. The passing results mostly lie well below the limit and close to the hand-written solutions, so where a result passed, it did not pass by a narrow margin. The two results beyond the limit are the M2 cavity run at Re 1000 and the M3 step run.
+Figure \ref{fig:errors} puts all scored quantities on one scale. Most passing results lie well below the limit. They are of the same order as the hand-written solutions, which were written with knowledge of the references; for the cylinders the M4 errors are two to three times larger. The M3 cavity result at Re 1000 is the solution that was not fully converged. The two results beyond the limit are the M2 cavity run at Re 1000 and the M3 step run.
 
 ![Error of each scored quantity divided by its tolerance. Values left of the vertical line pass. Strouhal numbers are checked against a range and are not shown.\label{fig:errors}](figures/fig_errors.pdf){width=100%}
 
 ## Cost and time
 
-Figure \ref{fig:cost} shows the tracked model cost of the M2 and M3 runs. The 15 M2 runs cost \$1.93 in total, between \$0.02 and \$0.37 each. The seven M3 runs cost \$16.92, between \$1.13 and \$5.72 each, and took between 12 minutes and the full 4 hours. Both figures come from list prices and token counts; for the five M3 development runs the bill agreed with the tracked cost.
+Figure \ref{fig:cost} shows the tracked model cost of the M2 and M3 runs. The 15 M2 runs cost \$1.93 in total, between \$0.02 and \$0.37 each. The seven M3 runs cost \$16.92, between \$1.13 and \$5.72 each, and took between 12 minutes and the full 4 hours. Both figures come from list prices and token counts. For the five M3 development runs the bill agreed with the tracked cost. Over all of M1 and M2 the bill for `gpt-oss-120b` was \$0.43 above the run records, so the M2 figure is approximate.
 
 ![Tracked model cost per run in M2 and M3 by outcome (left), and wall-clock time per stage in the M3 runs, solver time included (right). The run records do not split the cost by stage.\label{fig:cost}](figures/fig_cost.pdf){width=100%}
 
@@ -264,9 +275,9 @@ Thirteen of these 15 runs ended in the stages that prepare the solver's input. I
 
 **Wrong estimates that steer the run.** In `cylinder-re20` of M3 the Planner computed the run time in seconds and labelled it as minutes. The plan's 72 minutes, correctly 1.2, set a ceiling of 50,000 cells for the Mesh agent. No check verified the arithmetic. Whether the run would have succeeded with the right number was not tested.
 
-**Meshes for two-dimensional cases.** Both cylinder runs of M3 failed when a surface mesh had to be extruded into exactly one layer of cells. After a first broken mesh, the agents turned off the option that keeps the layer intact, and obtained tetrahedra. OpenFOAM's own block mesher would avoid this problem for simple shapes, but the project had excluded it on purpose.
+**Meshes for two-dimensional cases.** Both cylinder runs of M3 failed when a surface mesh had to be extruded into exactly one layer of cells. After a first broken mesh, the agents turned off the option that keeps the layer intact, and obtained tetrahedra. The route itself is not the obstacle. The M4 sessions used the same tools and the same note on Gmsh, and made structured surface meshes that extrude or revolve cleanly into one layer of hexahedra.
 
-**Loosened convergence.** In several runs the agent answered a failed convergence check by relaxing the tolerance instead of running longer. The gate accepts any stop that the solver itself declares, so it can be satisfied this way. This is a weakness of the gate, and it is not yet fixed.
+**Loosened convergence.** In at least three runs, one in M2 development and both M3 cavity runs, the agent answered a failed convergence check by relaxing the stopping criterion, sometimes together with other changes. The gate accepts any stop that the solver itself declares, so it can be satisfied this way. This is a weakness of the gate, and it is not yet fixed.
 
 ## Can the Critic be trusted?
 
@@ -277,7 +288,7 @@ In seven runs of M2 and M3 both a final Critic verdict and a Scorer result exist
 | M2 | 4 | 2 | 1 | 1 |
 | M3 | 3 | 2 | 1 | 0 |
 
-Table: Critic verdict against the Scorer. The models and builds differ, so the rows are not a comparison. \label{tab:critic}
+Table: Critic verdict against the Scorer. The models and builds differ, so the rows are not a comparison. One of the M3 agreements concerns the cavity solution that was not fully converged. \label{tab:critic}
 
 Both results that failed the comparison had been accepted by the Critic. The cases are few, but they show that a plausible explanation from an LLM is not validation. For a task without reference data, the pipeline can offer only such physical checks, and its summary has to say so.
 
@@ -297,27 +308,27 @@ Each M4 session stated how far it trusted its result before anything was scored.
 
 Table: Uncertainty stated by the M4 sessions and distance to the reference. \label{tab:trust}
 
-This does not show that the sessions were overconfident, because the two columns measure different things. The sessions estimated the numerical error of their own solution. The distance also contains the spread or the idealisation of the reference. Several results lie much closer to individual published values than to the reference chosen here. The computed drag at Re 20, for example, is 0.2 % from Fornberg's value of 2.0001 [@fornberg1980], and the step result lies inside the range of the published values. That the references cause most of the gap is therefore plausible, but it was not tested.
+This does not show that the sessions were overconfident, because the two columns measure different things. The sessions estimated the numerical error of their own solution. The distance also contains the spread or the idealisation of the reference. Several results lie much closer to individual published values than to the reference chosen here. For the cavity, the error of the tabulated values alone could explain most of the distance at Re 100. The computed drag at Re 20 is 0.2 % from Fornberg's value of 2.0001 [@fornberg1980]. The step result lies inside the range of the published values. That the references cause most of the gap is therefore plausible, but it was not tested.
 
 # Discussion
 
 ## Answers to the four questions
 
-**1. Can the pipeline take a task to a correct result?** Sometimes, for the simplest case. Both model set-ups solved the lid-driven cavity at Re 100, and one run at Re 1000 also passed, with the reservation stated above. The pipe, both cylinders and both generality tasks were never solved by the pipeline in the M2 and M3 series. The generality result, 0 of 2, gives no support to the claim that the pipeline works on new flow types.
+**1. Can the pipeline take a task to a correct result?** Sometimes, for the simplest case. Both model set-ups solved the lid-driven cavity at Re 100, and one run at Re 1000 also passed, with the reservation stated above. For the pipe, both cylinders and both generality tasks the pipeline delivered no result that passed. For the pipe, one flow solution within the tolerances existed in an extra run but was never delivered, and the two M3 solutions were never scored. The step run completed and failed. The generality result, 0 of 2, gives no support to the claim that the pipeline works on new flow types.
 
 **2. Where does it fail?** Mostly in preparing the solver's input: names of surfaces, meshes of one-cell thickness, and complete and valid dictionaries. Repetition of the same error and wrong run-time estimates made this worse.
 
-**3. Can the toolchain and an LLM reach the references?** Yes, on these seven tasks. The hand-written solutions show it for the toolchain, and M4 shows it for an LLM agent working with the same tools. M4 differs from M3 in the model, in the freedom to choose its own steps, in unlimited checks on the laptop and in the limits. **It is therefore unknown which of these differences matters.** In particular, M4 does not show that the pipeline design is the cause of the M3 failures, or that one model is better than another.
+**3. Can the toolchain and an LLM reach the references?** Yes, on these seven tasks. The hand-written solutions show it for the toolchain, and M4 shows it for an LLM agent working with the same tools. M4 differs from M3 in the model, in the freedom to choose its own steps, in one continuous context instead of a hand-over between agents, in unlimited checks on the laptop, in up to three computations, and in access to its own earlier solutions. **It is therefore unknown which of these differences matters.** In particular, M4 does not show that the pipeline design is the cause of the M3 failures, or that one model is better than another.
 
-**4. What does it cost?** A pipeline run cost between a few cents and about six dollars in model fees, plus well under one dollar for the virtual machine. The higher cost of `gpt-5.4` did not by itself lead to more tasks solved, but with one run per task no trend can be derived.
+**4. What does it cost?** A pipeline run cost between a few cents and about six dollars in model fees, plus well under one dollar for the virtual machine. Whether the more expensive model is worth its price cannot be judged from these runs.
 
 ## What this means for the hypothesis
 
-The hypothesis asks whether LLM agents *can* do the whole job autonomously. For the class of problems tested, the M4 series is an example in which they did: seven tasks from text to analysed result, with no technical help from a person. In this narrow sense the hypothesis is supported. The support is limited in three ways:
+The hypothesis asks whether LLM agents *can* do the whole job autonomously. In M4 a general coding agent took seven tasks from text to analysed result without a person editing its work or answering a technical question. It worked with notes and tools prepared by the project, with free local trials and up to three computations per task. This supports the hypothesis for these tasks and under these conditions. The support is limited in three ways:
 
 - the tasks are classic, laminar, and two-dimensional or axisymmetric;
 - there is one attempt series per task;
-- the model may know these cases from its training.
+- the model may know these cases from its training (see also limitations 3 to 6).
 
 For the system that this project set out to build, the answer is different. The pipeline completed single cases, but not reliably, and it solved no task outside its development set. As evidence for the hypothesis, the pipeline series are a partial and mostly negative result.
 
@@ -332,8 +343,8 @@ Some elements proved useful whatever the final result:
 
 # Limitations
 
-1. **Very few runs.** M3 and M4 have one run or one attempt series per task. These are observations. No success rate, confidence interval or ranking can be derived from them.
-2. **No comparison of models or systems.** The series differ in model, software version, freedom of action and limits at the same time.
+1. **Very few runs.** M3 and M4 have one run or one attempt series per task. These are observations, and the random variation of an LLM was hardly sampled. No success rate, confidence interval or ranking can be derived from them.
+2. **No comparison of models or systems.** The series differ in model, software version, freedom of action and limits at the same time. The pipeline had also been tuned on the development tasks in about 60 earlier live runs.
 3. **Training knowledge.** The tasks are published textbook cases. The models may know the expected values. Three M4 sessions wrote down remembered literature values after declaring their results, and one M3 plan called its task a "benchmark" although the text did not. The pipe and the plate are the weakest evidence, because their references are textbook formulas.
 4. **The generality set is small and not independent.** It has two tasks. Their texts were drafted with Claude's help, which weakens them most for M4, where a Claude model solved them. The M4 sessions could also read their own earlier work on the development tasks.
 5. **Blindness in M4 rests on rules and an audit.** Technical barriers were only partial. The audit of all 592 tool calls found no read of a forbidden source. The stored reasoning is only partly visible. One remark remains unexplained: before its declaration, the `cylinder-re20` session noted that its result "matches the reference values" without saying which. The next step it took had been planned before the first computation.
@@ -341,19 +352,20 @@ Some elements proved useful whatever the final result:
 7. **Wide tolerances and imperfect references.** A pass is not a proof of accuracy. The step reference is weak to moderate.
 8. **Incomplete diagnosis.** Most causes of failure were read from logs and not confirmed by experiments. The low step result of M3 was not examined.
 9. **An unfixed weakness of the convergence gate.** One of the two M3 passes rests on a solution that was not fully converged.
-10. **Narrow physics.** Nothing here says anything about turbulence, heat transfer, compressible or three-dimensional flow.
-11. **LLMs on both sides.** The software, its reviews, the analysis and this report were produced largely with Claude Code under the direction and approval of the project's owner. Deterministic checks, stored raw data and reference comparisons reduce the risk of shared blind spots, but they do not remove it.
+10. **Only the requested numbers are judged.** The Scorer does not test mesh or domain independence. The checks and uncertainty estimates of the M4 sessions are their own statements.
+11. **Narrow physics and complete texts.** The tasks give all parameters, so problem formulation was not tested. Nothing here says anything about turbulence, heat transfer, compressible or three-dimensional flow.
+12. **LLMs on both sides.** The software, its reviews, the analysis and this report were produced largely with Claude Code under the direction and approval of the project's owner. Deterministic checks, stored raw data and reference comparisons reduce the risk of shared blind spots, but they do not remove it.
 
 # Conclusions and outlook
 
-LLM agents can carry out a complete CFD simulation from a text description for simple laminar cases: in one blind experiment a general coding agent obtained results within the tolerances for seven of seven tasks. The pipeline developed in this project did not reach this level. It passed 3 of 15 runs with an open-weight model and 2 of 7 with a commercial one, all on the lid-driven cavity, and it solved neither of the two generality tasks. Most pipeline runs stopped before there was a flow solution to judge, because a surface was not named, a mesh was not valid or a dictionary entry was missing.
+LLM agents can carry out a complete CFD simulation from a text description for simple laminar cases: in one blind experiment a general coding agent obtained results within the tolerances for seven of seven tasks. The pipeline developed in this project passed fewer tasks. The two arms differ in model, working method, trial budget and access to earlier work, so this difference cannot be assigned to the design of the pipeline. In its main series it passed 3 of 15 runs with an open-weight model (after 2 of 5 for an earlier version) and 2 of 7 with a commercial one, all on the lid-driven cavity. Neither of the two generality tasks passed. Most pipeline runs stopped before there was a flow solution to judge, because a surface was not named, a mesh was not valid or a dictionary entry was missing.
 
 The most useful next steps follow from what remains unknown:
 
 1. **Separate the model from the pipeline.** Run the same model with and without the pipeline, with the same limits and several repeats per task. This is the experiment that the present data call for.
 2. **Use new tasks.** Tasks written independently of any LLM, with unusual parameters or geometry and references that are not in textbooks, would reduce the problem of training knowledge.
 3. **Repair the known weaknesses.** These are the one-cell-thick mesh, the unchecked run-time estimate, the convergence gate, and solutions that are never scored after a Critic send-back.
-4. **Give the pipeline's agents a cheap local trial loop,** and measure whether it helps.
+4. **Give the pipeline's agents more room for cheap trials** before an attempt counts, and measure whether it helps.
 5. **Extend the physics** only after the simple cases are reliable.
 
 # References {-}
@@ -373,7 +385,7 @@ The frozen pipeline release is v0.3.0 (commit `0c6b2e8`), with the image `ghcr.i
 |:-----------------------------------|:---------------------------------------------------------------------|
 | M1 live runs, empty replies | `docs/journal/2026-11-12-m1-task-23-first-completed-runs.md`, `2026-11-10-m1-blank-reply-probe.md` |
 | M2 development runs | `2026-11-22-m2-task-17-repair-mode-series.md`, `2026-11-25-m2-task-17-step2-live-development-series.md` |
-| M2 final series | `2026-11-25-m2-task-19-acceptance-series.md` |
+| M2 final series, extra run, cost | `2026-11-25-m2-task-19-acceptance-series.md`, `2026-11-25-m2-stronger-model-comparison-run.md`, `2026-11-26-m2-close-out.md` |
 | Calibration | `2026-11-30-m3-task-7-freeze.md`, `2026-12-01-m3-task-9-generality-set.md` |
 | M3 runs, Critic, cost | `2026-11-30-m3-task-8-development-campaign.md`, `2026-12-02-m3-task-10-generality-results.md`, `2026-12-02-m3-complete.md` |
 | M4 sessions and audit | `2026-12-09-m4-blind-work.md` |
