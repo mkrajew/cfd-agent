@@ -1,0 +1,35 @@
+series,task,run,outcome
+M2,cavity-re100,20261125-193559,Scorer: pass
+M2,cavity-re1000,20261125-194518,Scorer: fail
+M2,pipe-re500,20261125-201441,Geometry
+M2,cylinder-re20,20261125-201843,Case Setup
+M2,cylinder-re100,20261125-204837,Case Setup
+M2,cavity-re100,20261125-205143,Scorer: pass
+M2,cavity-re1000,20261125-210425,Analyst
+M2,pipe-re500,20261125-212511,Geometry
+M2,cylinder-re20,20261125-212736,Case Setup
+M2,cylinder-re100,20261125-220035,Geometry
+M2,cavity-re100,20261125-220416,Scorer: pass
+M2,cavity-re1000,20261125-230217,Case Setup
+M2,pipe-re500,20261125-231427,Case Setup
+M2,cylinder-re20,20261125-234827,Planner
+M2,cylinder-re100,20261125-235035,Case Setup
+M3,cavity-re100,20261130-081339,Scorer: pass
+M3,cavity-re1000,20261130-084611,Scorer: pass
+M3,pipe-re500,20261130-091106,Analyst
+M3,cylinder-re20,20261130-131725,Mesh
+M3,cylinder-re100,20261130-134136,Mesh
+M3,step-re100,20261202-125803,Scorer: fail
+M3,flat-plate-re1e5,20261202-134143,Mesh
+M1,cavity-re100,M1-1,Scorer: pass
+M1,cavity-re100,M1-2,Scorer: pass
+M1,cavity-re100,M1-3,Mesh
+M1,cavity-re100,M1-4,Case Setup
+M1,cavity-re100,M1-5,Case Setup
+M4,cavity-re100,M4-cavity-re100,Scorer: pass
+M4,cavity-re1000,M4-cavity-re1000,Scorer: pass
+M4,pipe-re500,M4-pipe-re500,Scorer: pass
+M4,cylinder-re20,M4-cylinder-re20,Scorer: pass
+M4,cylinder-re100,M4-cylinder-re100,Scorer: pass
+M4,step-re100,M4-step-re100,Scorer: pass
+M4,flat-plate-re1e5,M4-flat-plate-re1e5,Scorer: pass
