@@ -2,13 +2,16 @@
 
 [![ci](https://github.com/mkrajew/cfd-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/mkrajew/cfd-agent/actions/workflows/ci.yml)
 
-**Status: M3 closed as a partial result (2026-12-02).** On the frozen release `v0.3.0` (`gpt-5.4`,
+**Status: M4 closed (2026-12-12); the report (M5) is next.** In M4, a blind Claude Code arm, the
+declared results of all seven tasks passed the comparison with reference data, with one series per
+task (ADR-0011). That arm does not test the pipeline and is not comparable with M3.
+
+M3, the pipeline campaign, closed as a partial result (2026-12-02). On the frozen release `v0.3.0` (`gpt-5.4`,
 one run per task) 2 of 7 runs passed the comparison with reference data: both lid-driven cavities
 (Re 100 and Re 1000). The pipe, both cylinders and the two generality tasks did not pass: one
 completed and failed the comparison, the other four failed before a result was scored (see
 [Validation](#validation)). One run per task is an observation, not a success rate. The open items
-are in `docs/design/m4-carryover-from-m3.md`; the next milestone, M4, is a blind Claude Code arm on
-the same tasks (ADR-0011), and the report is M5.
+are in `docs/design/m4-carryover-from-m3.md`.
 
 Describe a CFD task in plain English; LLM agents build the geometry, mesh and
 OpenFOAM case, run it and report the results. The pipeline is CadQuery, Gmsh,
@@ -96,6 +99,49 @@ nothing is lost before it reached Blob Storage.
 checked with a hand-written, LLM-free lid-driven cavity at Re 100 against the tabulated centreline
 velocities of Ghia et al. (1982). The maximum absolute errors are 0.0049 for u and 0.0087 for v
 (acceptance threshold 0.05). The test passes in CI and on the Azure VM.
+
+**Claude Code arm (M4, 2026-12-09, scored 2026-12-12).** Claude Code itself (`claude-opus-5-5`, set
+to high reasoning effort) did the CFD work on the same seven tasks (ADR-0011): geometry, mesh and
+solver set-up on the laptop, computation on the VM in the image of `v0.3.0`, analysis on the laptop.
+One fresh session per task worked in a folder outside the repository, without access to reference
+data, acceptance criteria or earlier solutions. Each task allowed at most three computations,
+repeated only for a stated physical or numerical reason. The session declared one result per task,
+and the deterministic Scorer compared it **with reference data** afterwards: n = 1 per task.
+
+| Task | Set | n | Computations | Result of the declared computation | Compared with reference data? |
+|---|---|---|---|---|---|
+| Cavity, Re 100 | development | 1 | 2 | **passed** (max errors 0.0049 and 0.0093, threshold 0.05) | yes (Scorer) |
+| Cavity, Re 1000 | development | 1 | 2 | **passed** (0.0067 and 0.0177, threshold 0.05) | yes (Scorer) |
+| Pipe, Re 500 | development | 1 | 1 | **passed** (profile 0.0015, threshold 0.03; pressure drop 0.4 % against 5 %) | yes (Scorer), analytic solution |
+| Cylinder, Re 20 | development | 1 | 2 | **passed** (drag 1.1 % against 4 %; recirculation length 2.7 % against 10 %) | yes (Scorer) |
+| Cylinder, Re 100 | development | 1 | 2 | **passed** (Strouhal 0.1636 in 0.16 to 0.17; mean drag 1.3 % against 5 %) | yes (Scorer) |
+| Backward-facing step, Re 100 | generality | 1 | 2 | **passed** (reattachment length 4.988 against 5.11, 2.4 % against 8 %) | yes (Scorer) |
+| Flat plate, Re 1e5 | generality | 1 | 3 | **passed** (skin friction 1.3 % against 5 %) | yes (Scorer), similarity solution |
+
+What the M4 results can and cannot say:
+
+- **One blind series per task (n = 1) is an observation, not a success rate.** The thresholds are
+  wide and absorb the spread of the references, so a pass is not a statement of accuracy.
+- **Not comparable with the pipeline results of M3.** The model, the way of working and the limits
+  all differ, and the Claude Code usage was not metered. The arm does not test the orchestrator and
+  is no evidence for or against the pipeline design.
+- **Training knowledge cannot be excluded.** Blind means that the project's files were withheld. The
+  development tasks are classic published cases. The pipe and the flat plate are weaker evidence of
+  blindness, because their references are closed-form or similarity solutions.
+- **The two generality tasks are weaker evidence here than for `gpt-5.4`.** Their texts were drafted
+  with Claude's help, the knowledge notes carry experience from the development tasks, and the
+  sessions could read the work of the tasks done before them.
+- **Blindness rests on rules and an audit, not on a technical barrier.** The audit of all 592 tool
+  calls found no read of a forbidden source. The stored reasoning is only partly visible, and one
+  remark stays open: before its declaration, the cylinder Re 20 session wrote that its result
+  "matches the reference values", without saying which. The owner also switched the sessions to the
+  auto permission mode, a deviation from the protocol.
+- An LLM reviewer agent (`cfd-reviewer`) read the set-up and `post.py` of all seven declared
+  computations before scoring and found no hard-coded or reference value.
+- VM time of M4 was about 4.5 h, about $0.93 (computed from the hourly price, not billed figures).
+
+The arm is described in `docs/journal/2026-12-09-m4-blind-work.md`,
+`docs/journal/2026-12-12-m4-scoring.md` and `docs/journal/2026-12-12-m4-complete.md`.
 
 **Agents (M3, 2026-12-02, `gpt-5.4`).** One frozen build, release `v0.3.0` (commit 0c6b2e8, image
 `ghcr.io/mkrajew/cfd-agent:sha-0c6b2e8`), model `gpt-5.4` (served as `gpt-5.4-2026-03-05`) with medium
