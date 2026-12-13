@@ -3,7 +3,8 @@
 [![ci](https://github.com/mkrajew/cfd-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/mkrajew/cfd-agent/actions/workflows/ci.yml)
 
 **Status: all milestones closed (2026-12-12).** The final report is
-[`docs/report/cfd-agent-report.pdf`](docs/report/cfd-agent-report.pdf). In M4, a blind Claude Code arm, the
+[`docs/report/cfd-agent-report.pdf`](docs/report/cfd-agent-report.pdf); a shorter report in Polish is
+[`docs/report/pl/raport-cfd-agent-pl.pdf`](docs/report/pl/raport-cfd-agent-pl.pdf). In M4, a blind Claude Code arm, the
 declared results of all seven tasks passed the comparison with reference data, within wide
 acceptance bands and with one series per task (ADR-0011). That arm does not test the pipeline and is not comparable with M3.
 
