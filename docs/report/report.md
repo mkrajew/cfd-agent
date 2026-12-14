@@ -535,7 +535,7 @@ Figures \ref{fig:fields1} to \ref{fig:cylstep} show the computed fields. They su
 
 ![Flow fields of the lid-driven cavity and of the pipe (M4).\label{fig:fields1}](figures/fig_fields_1.pdf){width=100%}
 
-![Flow fields of the cylinder, of the backward-facing step and of the flat plate (M4).The thick line in panel a, which marks the dividing streamline, is drawn only in part by the streamline tracing.\label{fig:fields2}](figures/fig_fields_2.pdf){width=100%}
+![Flow fields of the cylinder, of the backward-facing step and of the flat plate (M4). The thick line in panel a, which marks the dividing streamline, is drawn only in part by the streamline tracing.\label{fig:fields2}](figures/fig_fields_2.pdf){width=100%}
 
 ![Drag and lift coefficients of the cylinder at Re 100 and wall shear stress on the wall behind the step (M4).\label{fig:cylstep}](figures/fig_cylinder_step.pdf){width=100%}
 
