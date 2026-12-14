@@ -6,6 +6,6 @@ changing a figure, regenerate its PNG from the repository root (`pdftoppm` and I
 ```bash
 for f in pipeline outcomes cavity cylinder step; do
   pdftoppm -png -r 220 -singlefile docs/report/figures/fig_$f.pdf docs/images/$f
-  magick docs/images/$f.png -trim +repage -bordercolor white -border 20 docs/images/$f.png
+  magick docs/images/$f.png -strip -trim +repage -bordercolor white -border 20 docs/images/$f.png
 done
 ```

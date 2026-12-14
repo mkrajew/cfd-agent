@@ -39,7 +39,7 @@ all failed), so passes on them are not evidence about unseen tasks.
 
 ![Outcome of every run in the four series: the stage at which it ended, or the Scorer's verdict](docs/images/outcomes.png)
 
-*Every filled cell is one run; dotted cells were not run (for M4, one series of up to three computations). A stage name means the run
+*Every filled cell is one run (for M4, one series of up to three computations); dotted cells were not run. A stage name means the run
 ended there and nothing was scored.*
 
 ## Results in pictures
