@@ -1,6 +1,7 @@
 ---
 title: "Autonomiczne prowadzenie symulacji CFD przez agentów opartych na dużych modelach językowych"
 subtitle: "Budowa systemu wieloagentowego cfd-agent i wyniki jego badań"
+author: "Mateusz Krajewski"
 date: "Grudzień 2026"
 lang: pl
 ---
