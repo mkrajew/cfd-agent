@@ -1,6 +1,7 @@
 ---
 title: "Autonomiczne prowadzenie symulacji CFD przez agentów opartych na dużych modelach językowych"
 subtitle: "Budowa systemu wieloagentowego cfd-agent i wyniki jego badań"
+author: "Mateusz Krajewski"
 date: "Grudzień 2026"
 lang: pl
 ---
@@ -13,9 +14,31 @@ lang: pl
 
 Celem pracy było sprawdzenie, czy agenci oparci na dużych modelach językowych (LLM) potrafią samodzielnie przeprowadzić symulację przepływu na podstawie opisu zadania. Zastosowano siedem zadań laminarnych: wnękę z ruchomą ścianką (Re = 100 i 1000), przepływ w rurze, opływ walca (Re = 20 i 100), przepływ za uskokiem i opływ płaskiej płyty. Dwa ostatnie są zadaniami kontrolnymi, nieużywanymi podczas rozwijania systemu. Zadanie zaliczano, jeżeli wyniki mieściły się w tolerancjach względem danych referencyjnych, niedostępnych dla agentów.
 
+# Serie badań M1–M4
+
+Badania podzielono na cztery serie, oznaczone symbolami M1–M4 (Tabela \ref{tab:serie}):
+
+- **M1** – pierwsza, uproszczona wersja systemu, sprawdzona na jednym zadaniu (wnęka, Re = 100);
+- **M2** – rozbudowany system z tym samym modelem, sprawdzony na pięciu zadaniach;
+- **M3** – ulepszony system z silniejszym modelem, sprawdzony na siedmiu zadaniach, w tym dwóch kontrolnych;
+- **M4** – te same siedem zadań wykonane przez Claude Code, bez opracowanego systemu.
+
+\Needspace{4.5cm}
+
+| | M1 | M2 | M3 | M4 |
+|:-----------------------------|:-----------------|:----------------|:----------------|:---------------------|
+| Wykonawca | system bez weryfikacji i pętli | pełny system | pełny system, wersja 0.3.0 | Claude Code bez systemu |
+| Model | `gpt-oss-120b` | `gpt-oss-120b` | `gpt-5.4` | `claude-opus-5-5` |
+| Zadania × przebiegi | 1 × 5 | 5 × 3 | 7 × 1 | 7 × 1 |
+| Limit czasu i kosztu przebiegu | 2 h; 1 USD | 2 h; 1 USD | 4 h; 10 USD | do 3 obliczeń po 1 h |
+| Koszt modelu w serii | 0,54 USD | 1,93 USD | 16,92 USD | nie mierzono |
+| **Zaliczone** | **2 z 5** | **3 z 15** | **2 z 7** | **7 z 7** |
+
+Table: Konfiguracja i wyniki serii. Serie różnią się jednocześnie modelem, wersją systemu i limitami, dlatego nie stanowią porównania modeli. \label{tab:serie}
+
 # Opracowany system
 
-Pracą siedmiu agentów kieruje deterministyczny program nadrzędny (rysunek \ref{fig:system}). Każdy agent odpowiada za jeden etap i przekazuje dalej wyłącznie pliki (tabela \ref{tab:agenci}). Po nieudanej kontroli otrzymuje komunikat o błędzie i ma najwyżej trzy próby w jednym przejściu etapu. Nieudane obliczenia lub zastrzeżenia modułu weryfikacji uruchamiają pętlę korekcyjną, czyli powrót do wcześniejszego etapu (najwyżej dziesięć razy).
+Pracą siedmiu agentów kieruje deterministyczny program nadrzędny (Rysunek \ref{fig:system}). Każdy agent odpowiada za jeden etap i przekazuje dalej wyłącznie pliki (Tabela \ref{tab:agenci}). Po nieudanej kontroli otrzymuje komunikat o błędzie i ma najwyżej trzy próby w jednym przejściu etapu. Nieudane obliczenia lub zastrzeżenia modułu weryfikacji uruchamiają pętlę korekcyjną, czyli powrót do wcześniejszego etapu (najwyżej dziesięć razy).
 
 ![Schemat blokowy opracowanego systemu wieloagentowego.\label{fig:system}](pl_system.pdf){width=100%}
 
@@ -37,7 +60,7 @@ Table: Podział zadań między agentów oraz kontrole automatyczne. \label{tab:a
 
 # Infrastruktura w chmurze Azure
 
-System działa w chmurze Microsoft Azure. Zasoby (tabela \ref{tab:azure}) zdefiniowano w plikach Bicep i wdrożono poleceniem `az deployment sub create`; model `gpt-5.4` dodano osobno. Z chmurą łączono się z komputera lokalnego za pomocą narzędzia Azure CLI, po zalogowaniu poleceniem `az login`. Maszynę uruchamiano poleceniem `az vm start`, a programy na niej przez `az vm run-command` lub połączenie SSH z kluczem.
+System działa w chmurze Microsoft Azure. Zasoby (Tabela \ref{tab:azure}) zdefiniowano w plikach Bicep i wdrożono poleceniem `az deployment sub create`; model `gpt-5.4` dodano osobno. Z chmurą łączono się z komputera lokalnego za pomocą narzędzia Azure CLI, po zalogowaniu poleceniem `az login`. Maszynę uruchamiano poleceniem `az vm start`, a programy na niej przez `az vm run-command` lub połączenie SSH z kluczem.
 
 Na maszynie wirtualnej działa program nadrzędny, który wysyła zapytania do modeli w usłudze Azure AI Foundry, uruchamia obliczenia w kontenerach Docker i zapisuje wyniki w magazynie Blob Storage. W serii M4 Claude Code pracował na komputerze lokalnym: przesyłał przypadek do magazynu, zlecał obliczenia na maszynie i pobierał wyniki.
 
@@ -56,26 +79,13 @@ Table: Zasoby utworzone w chmurze Azure. \label{tab:azure}
 
 Maszyna wyłącza się samoczynnie po 30 min bezczynności. Godzina jej pracy kosztuje około 0,21 USD, a utrzymanie nieużywanego środowiska około 8,60 USD miesięcznie. Do 2 grudnia 2026 r. naliczono łącznie 43,07 USD, bez dwóch ostatnich przebiegów serii M3 i bez serii M4.
 
-# Konfiguracja i rozwój systemu
+# Rozwój systemu
 
-Konfigurację serii zestawiono w tabeli \ref{tab:serie}. Pierwsze 22 przebiegi zakończyły się niepowodzeniem, między innymi dlatego, że usługa odrzucała wywołania narzędzi z nieprawidłowym znacznikiem formatu. Po wprowadzeniu ich odzyskiwania i modułu odczytu wyników zaliczono 2 z 5 przebiegów. W serii M2 dodano poprawianie plików z poprzedniej próby, kontrolę spójności planu, kontrolę zbieżności, pętle korekcyjne i moduł weryfikacji. W serii M3 zastosowano silniejszy model i zwiększono limity.
-
-\Needspace{4.5cm}
-
-| | M1 | M2 | M3 | M4 |
-|:-----------------------------|:-----------------|:----------------|:----------------|:---------------------|
-| Wykonawca | system bez weryfikacji i pętli | pełny system | pełny system, wersja 0.3.0 | Claude Code bez systemu |
-| Model | `gpt-oss-120b` | `gpt-oss-120b` | `gpt-5.4` | `claude-opus-5-5` |
-| Zadania × przebiegi | 1 × 5 | 5 × 3 | 7 × 1 | 7 × 1 |
-| Limit czasu i kosztu przebiegu | 2 h; 1 USD | 2 h; 1 USD | 4 h; 10 USD | do 3 obliczeń po 1 h |
-| Koszt modelu w serii | 0,54 USD | 1,93 USD | 16,92 USD | nie mierzono |
-| **Zaliczone** | **2 z 5** | **3 z 15** | **2 z 7** | **7 z 7** |
-
-Table: Konfiguracja i wyniki serii. Serie różnią się jednocześnie modelem, wersją systemu i limitami, dlatego nie stanowią porównania modeli. \label{tab:serie}
+Pierwsze 22 przebiegi zakończyły się niepowodzeniem, między innymi dlatego, że usługa odrzucała wywołania narzędzi z nieprawidłowym znacznikiem formatu. Po wprowadzeniu ich odzyskiwania i modułu odczytu wyników zaliczono 2 z 5 przebiegów. W serii M2 dodano poprawianie plików z poprzedniej próby, kontrolę spójności planu, kontrolę zbieżności, pętle korekcyjne i moduł weryfikacji. W serii M3 zwiększono limity.
 
 # Niepowodzenia systemu
 
-System zaliczył wyłącznie zadania dotyczące wnęki (rysunek \ref{fig:przebiegi}). Spośród 22 przebiegów serii M2 i M3 aż 15 zakończyło się przed oceną końcową, w tym 13 na etapach od planowania do konfiguracji. Kontrole zwykle wykrywały błąd, lecz agent nie potrafił go usunąć (tabela \ref{tab:niepowodzenia}, rysunek \ref{fig:bledne-siatki}).
+System zaliczył wyłącznie zadania dotyczące wnęki (Rysunek \ref{fig:przebiegi}). Spośród 22 przebiegów serii M2 i M3 aż 15 zakończyło się przed oceną końcową, w tym 13 na etapach od planowania do konfiguracji. Kontrole zwykle wykrywały błąd, lecz agent nie potrafił go usunąć (Tabela \ref{tab:niepowodzenia}, Rysunek \ref{fig:bledne-siatki}).
 
 ![Wyniki przebiegów w poszczególnych seriach. W polach podano etap, na którym przebieg się zakończył, lub zgodność wyniku z danymi referencyjnymi. Pola puste oznaczają, że przebiegu nie wykonywano.\label{fig:przebiegi}](pl_przebiegi.pdf){width=100%}
 
@@ -95,7 +105,7 @@ Table: Przykłady niepowodzeń systemu. Przyczyny ustalono na podstawie dziennik
 
 \Needspace{2.2cm}
 
-Najpoważniejszy jest przypadek uskoku, w którym system uznał błędny wynik za poprawny (rysunek \ref{fig:bledne-wyniki}). Agent przypisał prędkości wlotowe do niewłaściwych miejsc, lecz ich średnia pozostała prawidłowa, więc żadna kontrola nie ujawniła błędu. Obliczenia sprawdzające, późniejsze niż raport w języku angielskim, wykazały przewagę błędu dyskretyzacji. Zawodna była też kontrola zbieżności: dla wnęki przy Re = 1000 w serii M3 agent złagodził kryterium z 10⁻¹⁰ do 10⁻⁴ i zadanie zaliczono mimo niepełnej zbieżności.
+Najpoważniejszy jest przypadek uskoku, w którym system uznał błędny wynik za poprawny (Rysunek \ref{fig:bledne-wyniki}). Agent przypisał prędkości wlotowe do niewłaściwych miejsc, lecz ich średnia pozostała prawidłowa, więc żadna kontrola nie ujawniła błędu. Obliczenia sprawdzające wykazały przewagę błędu dyskretyzacji. Zawodna była też kontrola zbieżności: dla wnęki przy Re = 1000 w serii M3 agent złagodził kryterium z 10⁻¹⁰ do 10⁻⁴ i zadanie zaliczono mimo niepełnej zbieżności.
 
 ![Błędne siatki wygenerowane przez system w zestawieniu z poprawnymi siatkami serii M4.\label{fig:bledne-siatki}](pl_bledne_siatki.pdf){width=100%}
 
@@ -105,7 +115,7 @@ Najpoważniejszy jest przypadek uskoku, w którym system uznał błędny wynik 
 
 Claude Code korzystał z tych samych programów, notatek, przykładów i kontroli zbieżności co system w serii M3. Różnił się modelem i organizacją pracy: jeden agent sam wybierał kolejne kroki, miał nieograniczoną liczbę prób lokalnych, do trzech pełnych obliczeń na zadanie i dostęp do własnych wcześniejszych prac. Wynik zgłaszał przed porównaniem z danymi referencyjnymi.
 
-Agent sprawdzał geometrię i siatkę lokalnie, a dopiero potem zlecał obliczenia. Wykonał ich 14, w tym siedem powtórzeń, głównie w celu zbadania wpływu siatki; żadne nie zakończyło się błędem. Modele, siatki i zbieżność pokazano na rysunkach \ref{fig:geometrie}–\ref{fig:zbieznosc}. Zaliczono wszystkie zadania (tabela \ref{tab:wyniki}, rysunek \ref{fig:bledy}), a profile i pola przepływu wykazują oczekiwane struktury (rysunki \ref{fig:profile}–\ref{fig:pola2}).
+Agent sprawdzał geometrię i siatkę lokalnie, a dopiero potem zlecał obliczenia. Wykonał ich 14, w tym siedem powtórzeń, głównie w celu zbadania wpływu siatki; żadne nie zakończyło się błędem. Modele, siatki i zbieżność pokazano na Rysunkach \ref{fig:geometrie}–\ref{fig:zbieznosc}. Zaliczono wszystkie zadania (Tabela \ref{tab:wyniki}, Rysunek \ref{fig:bledy}), a profile i pola przepływu wykazują oczekiwane struktury (Rysunki \ref{fig:profile}–\ref{fig:pola2}).
 
 \Needspace{7.5cm}
 
@@ -150,7 +160,7 @@ Table: Wyniki serii M4 w porównaniu z danymi referencyjnymi. Błąd profilu j
 2. Udziału tych dwóch czynników nie rozdzielono, a możliwości modeli nie mierzono niezależnie. Claude Code pracował w korzystniejszych warunkach, a systemu nie uruchomiono z jego modelem.
 3. Kontrole na ogół zatrzymywały błędne dane, lecz agent często nie potrafił ich naprawić. Ocena modułu weryfikacji nie zastępuje porównania z danymi referencyjnymi.
 
-W seriach M3 i M4 każde zadanie wykonano raz, dlatego wyniki są obserwacjami, a nie wskaźnikami skuteczności. Zadania są klasycznymi przypadkami, które modele mogły poznać podczas uczenia, a tolerancje są szerokie. Niezależność oceny w serii M4 zapewniały reguły i audyt, a nie pełne zabezpieczenia techniczne. Treść zadań kontrolnych, oprogramowanie i niniejszy raport przygotowano z pomocą modelu Claude. Szczegóły zawiera raport w języku angielskim.
+W seriach M3 i M4 każde zadanie wykonano raz, dlatego wyniki są obserwacjami, a nie wskaźnikami skuteczności. Zadania są klasycznymi przypadkami, które modele mogły poznać podczas uczenia, a tolerancje są szerokie. Niezależność oceny w serii M4 zapewniały reguły i audyt, a nie pełne zabezpieczenia techniczne. Treść zadań kontrolnych, oprogramowanie i niniejszy raport przygotowano z pomocą modelu Claude.
 
 # Literatura {-}
 
