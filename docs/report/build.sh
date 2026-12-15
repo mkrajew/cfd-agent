@@ -23,7 +23,7 @@ pandoc "$IN" \
   --resource-path="." \
   -V papersize=a4 \
   -V fontsize=11pt \
-  -V geometry:margin=2.5cm \
+  -V geometry:margin=2cm \
   -V colorlinks=true \
   -V linkcolor=NavyBlue \
   -V citecolor=NavyBlue \
@@ -32,6 +32,6 @@ pandoc "$IN" \
   -V sansfont="${SANSFONT:-Libertinus Sans}" \
   -V monofont="${MONOFONT:-Libertinus Mono}" \
   -V mathfont="${MATHFONT:-Libertinus Math}" \
-  -V header-includes='\usepackage{booktabs}\usepackage{longtable}\usepackage{float}\floatplacement{figure}{htbp}\setlength{\LTcapwidth}{\textwidth}\let\oldtoc\tableofcontents\renewcommand{\tableofcontents}{\clearpage\oldtoc\clearpage}' \
+  -V header-includes='\usepackage{booktabs}\usepackage{longtable}\usepackage{needspace}\usepackage{etoolbox}\AtBeginEnvironment{longtable}{\small}\usepackage{float}\floatplacement{figure}{!htbp}\usepackage[font=small,skip=4pt]{caption}\setlength{\LTcapwidth}{\textwidth}\renewcommand{\topfraction}{0.95}\renewcommand{\bottomfraction}{0.9}\renewcommand{\textfraction}{0.05}\renewcommand{\floatpagefraction}{0.75}\setcounter{topnumber}{3}\setcounter{totalnumber}{4}\let\oldtoc\tableofcontents\renewcommand{\tableofcontents}{\clearpage\oldtoc\clearpage}' \
   -o "$OUT"
 echo "wrote $HERE/$OUT"
